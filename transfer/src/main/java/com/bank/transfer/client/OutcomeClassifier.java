@@ -28,7 +28,7 @@ final class OutcomeClassifier {
     }
     if (status >= 400 && status < 500 && status != REQUEST_TIMEOUT) {
       var code = answer.problemCode();
-      return new Rejected(code.isBlank() ? "HTTP_" + status : code);
+      return new Rejected(status, code.isBlank() ? "HTTP_" + status : code);
     }
     if (status == SERVICE_UNAVAILABLE && answer.problemCode().equals("TEMPORARILY_UNAVAILABLE")) {
       return new NotProcessed("TEMPORARILY_UNAVAILABLE");

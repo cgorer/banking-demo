@@ -1,5 +1,6 @@
 package com.bank.transfer.workflow;
 
+import com.bank.transfer.domain.FailureCode;
 import com.bank.transfer.persistence.TransferRepository;
 import io.temporal.spring.boot.ActivityImpl;
 import java.util.UUID;
@@ -23,6 +24,18 @@ class TransferRecordActivitiesImpl implements TransferRecordActivities {
   public void complete(UUID transferId) {
     transfers.complete(transferId);
     log.info("Havale tamamlandı transferId={}", transferId);
+  }
+
+  @Override
+  public void reject(UUID transferId, FailureCode failureCode) {
+    transfers.reject(transferId, failureCode);
+    log.info("Havale reddedildi transferId={} failureCode={}", transferId, failureCode);
+  }
+
+  @Override
+  public void fail(UUID transferId, FailureCode failureCode) {
+    transfers.fail(transferId, failureCode);
+    log.warn("Havale yapılamadı transferId={} failureCode={}", transferId, failureCode);
   }
 
   @Override

@@ -29,6 +29,7 @@ final class FakeParticipants implements ServeEventListener {
   static final String HOLD = "PUT /holds/{transferId}";
   static final String PAYMENT = "PUT /payments/{transferId}";
   static final String CAPTURE = "POST /holds/{transferId}/capture";
+  static final String RELEASE = "POST /holds/{transferId}/release";
   static final String NOTIFICATION = "PUT /notifications/{transferId}";
 
   private static final String UUID_PATTERN = "[0-9a-f-]{36}";
@@ -49,7 +50,7 @@ final class FakeParticipants implements ServeEventListener {
   /**
    * @param operation {@code PUT /holds/{transferId}} gibi
    */
-  record Call(String operation, UUID transferId) {}
+  record Call(String operation, UUID transferId, String body) {}
 
   void register(DynamicPropertyRegistry registry) {
     server.start();
@@ -72,6 +73,7 @@ final class FakeParticipants implements ServeEventListener {
     answer(HOLD, success("state", "HELD"));
     answer(PAYMENT, success("status", "ACCEPTED"));
     answer(CAPTURE, success("state", "CAPTURED"));
+    answer(RELEASE, success("state", "RELEASED"));
     answer(NOTIFICATION, success("status", "SENT"));
   }
 
@@ -87,6 +89,13 @@ final class FakeParticipants implements ServeEventListener {
         .withBody(
             "{\"transferId\":\"{{request.pathSegments.[1]}}\",\"%s\":\"%s\"}"
                 .formatted(field, value));
+  }
+
+  static ResponseDefinitionBuilder problem(int status, String code) {
+    return aResponse()
+        .withStatus(status)
+        .withHeader("Content-Type", "application/problem+json")
+        .withBody("{\"title\":\"Hata\",\"status\":%d,\"code\":\"%s\"}".formatted(status, code));
   }
 
   /** Çağrı katılımcıya ulaştığında, cevap dönmeden önce çalışır. */
@@ -113,7 +122,8 @@ final class FakeParticipants implements ServeEventListener {
     var segments = request.getUrl().split("/");
     var path = request.getUrl().replaceFirst(UUID_PATTERN, "{transferId}");
     var method = request.getMethod().getName();
-    var call = new Call(method + " " + path, UUID.fromString(segments[2]));
+    var call =
+        new Call(method + " " + path, UUID.fromString(segments[2]), request.getBodyAsString());
     calls.add(call);
     try {
       var contract = CONTRACTS.get(segments[1]);

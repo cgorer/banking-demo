@@ -9,9 +9,10 @@ public sealed interface CallOutcome {
   /**
    * İş kesinlikle yapılmadı.
    *
+   * @param status HTTP durumu; {@code 422} ile diğer {@code 4xx}'ler farklı ele alınır (SPEC 4.2)
    * @param code sözleşmedeki hata kodu; cevapta okunabilir bir kod yoksa {@code HTTP_404} gibi
    */
-  record Rejected(String code) implements CallOutcome {}
+  record Rejected(int status, String code) implements CallOutcome {}
 
   /** İstek karşı tarafta kesinlikle işlenmedi. */
   record NotProcessed(String reason) implements CallOutcome {}
