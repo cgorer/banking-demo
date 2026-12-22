@@ -29,6 +29,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** Adım sırası ve kararlar; Temporal'ın bellek içi test sunucusuyla, HTTP ve veritabanı olmadan. */
 class TransferWorkflowTest {
 
+  private static final String TIMEOUT = "TIMEOUT";
   private static final List<String> HAPPY_PATH =
       List.of(
           "checkFraud",
@@ -62,9 +63,9 @@ class TransferWorkflowTest {
     assertThat(activities.calls).isEqualTo(HAPPY_PATH);
   }
 
-  /** Bu adımların kendi tekrarları #15 ve #16'da gelir. */
+  /** Bu adımların kendi tekrarları #16'da gelir. */
   @ParameterizedTest
-  @ValueSource(strings = {"sendPayment", "captureHold", "notifyCustomer"})
+  @ValueSource(strings = {"captureHold", "notifyCustomer"})
   void stepWithoutAClearResultIsNotRepeatedAndLeavesTheTransferForReview(String step) {
     activities.failures.put(step, failures("UNKNOWN", 100));
 
@@ -104,17 +105,53 @@ class TransferWorkflowTest {
     assertThat(activities.calls.stream().distinct().toList()).isEqualTo(HAPPY_PATH);
   }
 
-  /** Belirsiz bir denemeden sonra ödeme sorgulanmadan yinelenmez, bloke kalkmaz. */
+  /**
+   * Gönderim sonuçlarının bütün sıralamaları. Belirsizlik varsa release'e yalnızca karşı bankanın
+   * kesin reddi götürür ve ödeme, sonucu sorulmadan yeniden gönderilmez.
+   */
+  @ParameterizedTest
+  @CsvSource({"UNKNOWN, true", "UNKNOWN, false", "TIMEOUT, true", "TIMEOUT, false"})
+  void ac42_holdIsNeverReleasedWhileThePaymentIsUncertain(String uncertainty, boolean accepted) {
+    for (var notProcessed = 0; notProcessed < 5; notProcessed++) {
+      for (var unanswered : List.of(0, 3)) {
+        activities.reset();
+        var sends = failures("NOT_PROCESSED", notProcessed);
+        sends.add(uncertainty);
+        activities.failures.put("sendPayment", sends);
+        activities.failures.put("resolvePayment", failures("UNKNOWN", unanswered));
+        if (!accepted) {
+          activities.results.put("resolvePayment", new StepResult(422, "FAST_REJECTED"));
+        }
+
+        runTransfer();
+
+        var expected = new ArrayList<>(List.of("checkFraud", "placeHold"));
+        expected.addAll(Collections.nCopies(notProcessed + 1, "sendPayment"));
+        expected.addAll(Collections.nCopies(unanswered + 1, "resolvePayment"));
+        expected.addAll(
+            accepted
+                ? List.of("captureHold", "complete")
+                : List.of("releaseHold", "reject FAST_REJECTED"));
+        expected.addAll(List.of("notifyCustomer", "markNotified"));
+        assertThat(activities.calls)
+            .as("%d işlenmedi, %d cevapsız", notProcessed, unanswered)
+            .isEqualTo(expected);
+      }
+    }
+  }
+
+  /** Karşı banka uzun süre cevap vermese de vazgeçilmez; düzelince havale kendiliğinden biter. */
   @Test
-  void paymentIsNotRepeatedAfterAnUncertainAttempt() {
-    activities.failures.put(
-        "sendPayment", new ArrayDeque<>(List.of("NOT_PROCESSED", "UNKNOWN", "NOT_PROCESSED")));
+  void ac16_uncertainPaymentIsAskedUntilThereIsAnAnswer() {
+    activities.failures.put("sendPayment", failures("UNKNOWN", 1));
+    activities.failures.put("resolvePayment", failures("NOT_PROCESSED", 10));
 
-    assertThatThrownBy(this::runTransfer).isInstanceOf(WorkflowFailedException.class);
+    runTransfer();
 
+    assertWaits("resolvePayment", "2;4;8;16;32;64;128;256;300;300");
     assertThat(activities.calls)
-        .containsExactly(
-            "checkFraud", "placeHold", "sendPayment", "sendPayment", "requireAttention");
+        .contains("complete")
+        .doesNotContain("releaseHold", "requireAttention");
   }
 
   /**
@@ -252,6 +289,11 @@ class TransferWorkflowTest {
     }
 
     @Override
+    public StepResult resolvePayment(UUID transferId) {
+      return answer("resolvePayment");
+    }
+
+    @Override
     public StepResult captureHold(UUID transferId) {
       return answer("captureHold");
     }
@@ -291,12 +333,23 @@ class TransferWorkflowTest {
       calls.add("requireAttention");
     }
 
+    private void reset() {
+      calls.clear();
+      results.clear();
+      failures.clear();
+      startTimes.clear();
+    }
+
     private StepResult answer(String step) {
       calls.add(step);
       startTimes
           .computeIfAbsent(step, key -> new CopyOnWriteArrayList<>())
           .add(temporal.currentTimeMillis());
       var failure = failures.getOrDefault(step, new ArrayDeque<>()).poll();
+      if (TIMEOUT.equals(failure)) {
+        temporal.sleep(Duration.ofSeconds(9)); // Activity'nin 8 sn'lik süresini aşar.
+        return StepResult.success();
+      }
       if (failure != null) {
         throw ApplicationFailure.newFailure("cevap yok", failure);
       }

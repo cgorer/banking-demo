@@ -19,6 +19,11 @@ public record StepResult(Integer rejectionStatus, String rejectionCode) {
     return new StepResult(null, null);
   }
 
+  /** Karşı bankanın önceki bir gönderim için sakladığı ret; gönderime verilen cevapla aynıdır. */
+  static StepResult storedRejection(String code) {
+    return new StepResult(UNPROCESSABLE, code);
+  }
+
   boolean succeeded() {
     return rejectionStatus == null;
   }
