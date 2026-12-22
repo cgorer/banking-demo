@@ -66,6 +66,16 @@ public class TransferRepository {
         .optional();
   }
 
+  public void complete(UUID id) {
+    jdbc.sql("UPDATE transfer SET status = 'COMPLETED' WHERE id = :id").param("id", id).update();
+  }
+
+  public void markNotified(UUID id) {
+    jdbc.sql("UPDATE transfer SET notification_status = 'SENT' WHERE id = :id")
+        .param("id", id)
+        .update();
+  }
+
   private static Transfer toTransfer(ResultSet row, int number) throws SQLException {
     var failureCode = row.getString("failure_code");
     return new Transfer(

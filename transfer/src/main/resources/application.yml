@@ -26,6 +26,14 @@ participants:
     base-url: http://localhost:8482
     response-timeout: 2s
 
+saga:
+  # Aynı anda yürütülen havale sayısı; 0 ise bu örnek saga çalıştırmaz.
+  workers: 8
+  # İş yokken veritabanına bakma aralığı.
+  poll-interval: 200ms
+  # En uzun denemeden (12 sn) uzun olmalı (SPEC 6.1).
+  lease: 30s
+
 management:
   endpoint:
     health:
