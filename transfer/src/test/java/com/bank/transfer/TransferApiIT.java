@@ -1,17 +1,17 @@
 package com.bank.transfer;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
-import com.bank.transfer.domain.Amount;
-import com.bank.transfer.domain.Iban;
-import com.bank.transfer.domain.IdempotencyKey;
-import com.bank.transfer.domain.TransferOrder;
-import com.bank.transfer.service.TransferService;
+import io.temporal.api.enums.v1.WorkflowExecutionStatus;
+import io.temporal.client.WorkflowClient;
+import java.time.Duration;
 import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,11 +24,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
-@Import(PostgresTestConfiguration.class)
+/** Workflow çalıştırılmaz; havale kaydı ve başlatılması sınanır. */
+@SpringBootTest(
+    webEnvironment = WebEnvironment.RANDOM_PORT,
+    properties = "spring.temporal.start-workers=false")
+@Import(InfrastructureTestConfiguration.class)
 class TransferApiIT {
 
   private static final String SENDER = "TR060006200000000000001001";
@@ -43,14 +45,13 @@ class TransferApiIT {
 
   @LocalServerPort int port;
   @Autowired JdbcClient jdbc;
-  @Autowired TransferService service;
+  @Autowired WorkflowClient temporal;
 
   private TransferClient transfers;
   private final String key = UUID.randomUUID().toString();
 
   @BeforeEach
   void setUp() {
-    jdbc.sql("DELETE FROM saga").update();
     jdbc.sql("DELETE FROM transfer").update();
     transfers = new TransferClient(port);
   }
@@ -69,20 +70,13 @@ class TransferApiIT {
   }
 
   @Test
-  void newTransferStartsASagaReadyForFraudCheck() {
+  void newTransferStartsItsWorkflow() {
     var transferId = transfers.create(key, SENDER, RECEIVER, "100.00").json("/transferId");
 
-    var readySagas =
-        jdbc.sql(
-                """
-                SELECT count(*) FROM saga
-                WHERE transfer_id = ? AND step = 'FRAUD_CHECK' AND attempt_count = 0
-                  AND next_attempt_at <= now() AND locked_until IS NULL
-                """)
-            .param(UUID.fromString(transferId))
-            .query(Integer.class)
-            .single();
-    assertThat(readySagas).isEqualTo(1);
+    assertThat(temporal.newUntypedWorkflowStub("transfer-" + transferId).describe().getStatus())
+        .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
+    assertThat(jdbc.sql("SELECT workflow_started FROM transfer").query(Boolean.class).single())
+        .isTrue();
   }
 
   @ParameterizedTest
@@ -138,7 +132,6 @@ class TransferApiIT {
 
     assertThat(second).isEqualTo(first);
     assertThat(count("transfer")).isEqualTo(1);
-    assertThat(count("saga")).isEqualTo(1);
   }
 
   @Test
@@ -161,26 +154,12 @@ class TransferApiIT {
     var second = transfers.create(key + "-2", SENDER, RECEIVER, "100.00");
 
     assertThat(second.json("/transferId")).isNotEqualTo(first.json("/transferId"));
-    assertThat(count("saga")).isEqualTo(2);
+    assertThat(count("transfer")).isEqualTo(2);
   }
 
   @Test
-  void transferIsNotStoredWhenItsSagaCannotBeStored() {
-    jdbc.sql("ALTER TABLE saga ADD CONSTRAINT no_new_saga CHECK (false)").update();
-    try {
-      var order = new TransferOrder(new Iban(SENDER), new Iban(RECEIVER), Amount.parse("100.00"));
-
-      assertThatThrownBy(() -> service.create(new IdempotencyKey(key), order))
-          .isInstanceOf(DataIntegrityViolationException.class);
-
-      assertThat(count("transfer")).isZero();
-    } finally {
-      jdbc.sql("ALTER TABLE saga DROP CONSTRAINT no_new_saga").update();
-    }
-  }
-
-  @Test
-  void ac26_concurrentRequestsWithTheSameKeyStartOneSaga() throws Exception {
+  void ac26_concurrentRequestsWithTheSameKeyStartOneWorkflow() throws Exception {
+    var earlierWorkflows = workflowIds();
     Callable<TransferClient.Response> call =
         () -> transfers.create(key, SENDER, RECEIVER, "100.00");
     var transferIds = new HashSet<String>();
@@ -194,7 +173,9 @@ class TransferApiIT {
     }
     assertThat(transferIds).hasSize(1);
     assertThat(count("transfer")).isEqualTo(1);
-    assertThat(count("saga")).isEqualTo(1);
+    var expected = "transfer-" + transferIds.iterator().next();
+    await().atMost(Duration.ofSeconds(5)).until(() -> workflowIds().contains(expected));
+    assertThat(workflowIds()).hasSize(earlierWorkflows.size() + 1);
   }
 
   @ParameterizedTest
@@ -217,8 +198,12 @@ class TransferApiIT {
   @Test
   void getReturnsTheCurrentStateOfTheTransfer() {
     var created = transfers.create(key, SENDER, RECEIVER, "100.00");
-    jdbc.sql("UPDATE transfer SET status = 'COMPLETED', notification_status = 'SENT'").update();
-    jdbc.sql("UPDATE saga SET attention_required = true").update();
+    jdbc.sql(
+            """
+            UPDATE transfer
+            SET status = 'COMPLETED', notification_status = 'SENT', attention_required = true
+            """)
+        .update();
 
     var response = transfers.get(created.json("/transferId"));
 
@@ -250,7 +235,13 @@ class TransferApiIT {
     assertThat(response.status()).isEqualTo(400);
     assertThat(response.json("/code")).isEqualTo("INVALID_REQUEST");
     assertThat(count("transfer")).isZero();
-    assertThat(count("saga")).isZero();
+  }
+
+  private Set<String> workflowIds() {
+    return temporal
+        .listExecutions("WorkflowType = 'TransferWorkflow'")
+        .map(workflow -> workflow.getExecution().getWorkflowId())
+        .collect(Collectors.toSet());
   }
 
   private int count(String table) {

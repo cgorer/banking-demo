@@ -20,9 +20,9 @@ public class TransferRepository {
 
   private static final String SELECT =
       """
-      SELECT t.id, t.sender_iban, t.receiver_iban, t.amount, t.status, t.failure_code,
-             t.notification_status, s.attention_required
-      FROM transfer t JOIN saga s ON s.transfer_id = t.id
+      SELECT id, sender_iban, receiver_iban, amount, status, failure_code, notification_status,
+             attention_required
+      FROM transfer
       """;
 
   private final JdbcClient jdbc;
@@ -53,17 +53,37 @@ public class TransferRepository {
   }
 
   public Transfer getByKey(IdempotencyKey key) {
-    return jdbc.sql(SELECT + "WHERE t.idempotency_key = :key")
+    return jdbc.sql(SELECT + "WHERE idempotency_key = :key")
         .param("key", key.value())
         .query(TransferRepository::toTransfer)
         .single();
   }
 
   public Optional<Transfer> find(UUID id) {
-    return jdbc.sql(SELECT + "WHERE t.id = :id")
+    return jdbc.sql(SELECT + "WHERE id = :id")
         .param("id", id)
         .query(TransferRepository::toTransfer)
         .optional();
+  }
+
+  public void markWorkflowStarted(UUID id) {
+    update("workflow_started = true", id);
+  }
+
+  public void complete(UUID id) {
+    update("status = 'COMPLETED'", id);
+  }
+
+  public void markNotified(UUID id) {
+    update("notification_status = 'SENT'", id);
+  }
+
+  public void requireAttention(UUID id) {
+    update("attention_required = true", id);
+  }
+
+  private void update(String change, UUID id) {
+    jdbc.sql("UPDATE transfer SET " + change + " WHERE id = :id").param("id", id).update();
   }
 
   private static Transfer toTransfer(ResultSet row, int number) throws SQLException {

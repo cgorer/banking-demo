@@ -9,18 +9,19 @@ import java.net.http.HttpResponse.BodyHandlers;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Servisi HTTP üzerinden çağırır ve her cevabı sözleşmeyle doğrular (AC-38). */
-class TransferClient {
+public class TransferClient {
 
   private static final OpenApiContract CONTRACT = OpenApiContract.load("transfer");
   private static final HttpClient HTTP = HttpClient.newHttpClient();
 
   private final int port;
 
-  TransferClient(int port) {
+  public TransferClient(int port) {
     this.port = port;
   }
 
-  Response create(String idempotencyKey, String senderIban, String receiverIban, String amount) {
+  public Response create(
+      String idempotencyKey, String senderIban, String receiverIban, String amount) {
     return send(
         idempotencyKey,
         "{\"senderIban\":\"%s\",\"receiverIban\":\"%s\",\"amount\":\"%s\"}"
@@ -39,7 +40,7 @@ class TransferClient {
     return exchange(request.build(), "/transfers");
   }
 
-  Response get(String transferId) {
+  public Response get(String transferId) {
     return exchange(
         HttpRequest.newBuilder(uri("/transfers/" + transferId)).build(), "/transfers/{transferId}");
   }
@@ -68,8 +69,8 @@ class TransferClient {
     }
   }
 
-  record Response(int status, String body) {
-    String json(String pointer) {
+  public record Response(int status, String body) {
+    public String json(String pointer) {
       return JsonMapper.shared().readTree(body).at(pointer).asString();
     }
   }
