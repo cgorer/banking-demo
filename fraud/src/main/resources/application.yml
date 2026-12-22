@@ -9,6 +9,9 @@ spring:
     url: jdbc:postgresql://localhost:15282/fraud
     username: fraud
     password: fraud
+    hikari:
+      # Çağıranın 2 sn'lik cevap süresinden kısa: veritabanı yoksa zamanında 503 dönebilelim.
+      connection-timeout: 1000
 
 management:
   endpoint:
