@@ -1,0 +1,9 @@
+extends:
+  - recommended
+
+rules:
+  # Varsayılan ayar if/then/else parçalarına da "fazla alan olamaz" kuralı ekler ve geçerli
+  # örnekleri hatalı sayar. Fazla alanları şemalardaki additionalProperties zaten engeller.
+  no-invalid-media-type-examples:
+    severity: error
+    allowAdditionalProperties: true

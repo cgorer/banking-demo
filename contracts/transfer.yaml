@@ -1,0 +1,296 @@
+openapi: 3.1.0
+info:
+  title: Transfer API
+  version: 1.0.0
+  description: |
+    Müşterinin FAST havalesi başlattığı ve sonucunu sorguladığı API.
+servers:
+  - url: http://localhost:8082
+# V1'de kimlik doğrulama yoktur (SPEC 16).
+security: []
+paths:
+  /transfers:
+    parameters:
+      - $ref: "#/components/parameters/IdempotencyKey"
+    post:
+      operationId: createTransfer
+      summary: Havale başlat
+      description: |
+        Havaleyi kaydeder ve sonucu beklemeden `202` döner. Sonuç `GET /transfers/{transferId}` ile
+        sorgulanır; iş kuralı retleri de oradan öğrenilir.
+
+        Aynı anahtar ve aynı içerik ilk havaleyi güncel durumuyla döner, yeni havale başlatmaz.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTransferRequest"
+            example:
+              senderIban: TR060006200000000000001001
+              receiverIban: TR540006400000000000002001
+              amount: "100.00"
+      responses:
+        "202":
+          description: Havale alındı
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transfer"
+              example:
+                transferId: 7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34
+                senderIban: TR060006200000000000001001
+                receiverIban: TR540006400000000000002001
+                amount: "100.00"
+                status: PENDING
+                failureCode: null
+                notificationStatus: PENDING
+                attentionRequired: false
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "409":
+          $ref: "#/components/responses/IdempotencyKeyReused"
+  /transfers/{transferId}:
+    parameters:
+      - $ref: "#/components/parameters/TransferId"
+    get:
+      operationId: getTransfer
+      summary: Havalenin güncel durumunu getir
+      responses:
+        "200":
+          description: Havale
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transfer"
+              example:
+                transferId: 7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34
+                senderIban: TR060006200000000000001001
+                receiverIban: TR540006400000000000002001
+                amount: "100.00"
+                status: COMPLETED
+                failureCode: null
+                notificationStatus: SENT
+                attentionRequired: false
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          $ref: "#/components/responses/TransferNotFound"
+  /actuator/health:
+    get:
+      operationId: getHealth
+      summary: Servisin sağlık durumu
+      responses:
+        "200":
+          description: Servis sağlıklı
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: UP
+        "503":
+          description: |
+            Servis ya da veritabanı sağlıksız. Bu cevap `TEMPORARILY_UNAVAILABLE` hata gövdesi taşımaz.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: DOWN
+components:
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: İstemcinin her yeni havale için ürettiği anahtar; tekrar denemede aynısı gönderilir.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 100
+      example: 5b0c7a52-6f0e-4c0f-8a53-1f7f6a3a9e10
+    TransferId:
+      name: transferId
+      in: path
+      required: true
+      description: Havalenin kimliği. Aynı zamanda idempotency anahtarıdır.
+      schema:
+        $ref: "#/components/schemas/TransferId"
+  responses:
+    InvalidRequest:
+      description: |
+        İstek sözleşmeye uymuyor. Hiçbir şey kaydedilmez.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/InvalidRequestProblem"
+          examples:
+            INVALID_REQUEST:
+              value:
+                title: Geçersiz istek
+                status: 400
+                code: INVALID_REQUEST
+    IdempotencyKeyReused:
+      description: |
+        Bu `Idempotency-Key` farklı içerikli bir havale için kullanılmış. İlk havale etkilenmez.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyKeyReusedProblem"
+          examples:
+            IDEMPOTENCY_KEY_REUSED:
+              value:
+                title: Anahtar farklı içerikle kullanılmış
+                status: 409
+                code: IDEMPOTENCY_KEY_REUSED
+    TransferNotFound:
+      description: |
+        Havale yok.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/TransferNotFoundProblem"
+          examples:
+            TRANSFER_NOT_FOUND:
+              value:
+                title: Havale bulunamadı
+                status: 404
+                code: TRANSFER_NOT_FOUND
+  schemas:
+    CreateTransferRequest:
+      type: object
+      description: Gönderen ve alıcı IBAN farklı olmalıdır.
+      required: [senderIban, receiverIban, amount]
+      properties:
+        senderIban:
+          $ref: "#/components/schemas/Iban"
+        receiverIban:
+          $ref: "#/components/schemas/Iban"
+        amount:
+          type: string
+          description: Sıfırdan büyük TRY tutarı, en fazla iki ondalıkla. Cevaplarda iki ondalığa tamamlanır.
+          pattern: "^(?!0(\\.0{1,2})?$)(0|[1-9][0-9]{0,16})(\\.[0-9]{1,2})?$"
+    Transfer:
+      type: object
+      required: [transferId, senderIban, receiverIban, amount, status, failureCode, notificationStatus, attentionRequired]
+      additionalProperties: false
+      properties:
+        transferId:
+          $ref: "#/components/schemas/TransferId"
+        senderIban:
+          $ref: "#/components/schemas/Iban"
+        receiverIban:
+          $ref: "#/components/schemas/Iban"
+        amount:
+          $ref: "#/components/schemas/Amount"
+        status:
+          $ref: "#/components/schemas/TransferStatus"
+        failureCode:
+          description: Yalnızca `REJECTED` ve `FAILED` durumunda doludur, diğerlerinde `null`.
+          oneOf:
+            - $ref: "#/components/schemas/FailureCode"
+            - type: "null"
+        notificationStatus:
+          type: string
+          enum: [PENDING, SENT, FAILED]
+        attentionRequired:
+          type: boolean
+          description: Havale uzun süredir ilerleyemiyor ya da insan incelemesi bekliyor.
+      if:
+        properties:
+          status:
+            enum: [REJECTED, FAILED]
+      then:
+        properties:
+          failureCode:
+            $ref: "#/components/schemas/FailureCode"
+      else:
+        properties:
+          failureCode:
+            type: "null"
+    TransferStatus:
+      type: string
+      description: |
+        - `PENDING`: sürüyor
+        - `COMPLETED`: para gitti
+        - `REJECTED`: iş kuralı reddi, para düşmedi
+        - `FAILED`: teknik nedenle yapılamadı, para düşmedi
+      enum: [PENDING, COMPLETED, REJECTED, FAILED]
+    FailureCode:
+      type: string
+      enum:
+        - FRAUD_LIMIT_EXCEEDED
+        - FRAUD_BLACKLISTED
+        - FRAUD_UNAVAILABLE
+        - INSUFFICIENT_FUNDS
+        - ACCOUNT_NOT_FOUND
+        - ACCOUNT_UNAVAILABLE
+        - RECEIVER_ACCOUNT_CLOSED
+        - FAST_REJECTED
+        - FAST_UNAVAILABLE
+        - INTERNAL_ERROR
+    TransferId:
+      type: string
+      format: uuid
+      examples: ["7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34"]
+    Iban:
+      type: string
+      description: Türkiye IBAN'ı, 26 karakter. Mod-97 kontrolü desenle ifade edilemez; servis ayrıca yapar.
+      minLength: 26
+      maxLength: 26
+      pattern: "^TR[0-9]{8}[0-9A-Z]{16}$"
+      examples: ["TR060006200000000000001001"]
+    Amount:
+      type: string
+      description: Sıfırdan büyük TRY tutarı, tam iki ondalıkla.
+      pattern: "^(?!0\\.00$)(0|[1-9][0-9]{0,16})\\.[0-9]{2}$"
+      examples: ["1250.00"]
+    Health:
+      type: object
+      description: Biçimi Spring Boot Actuator belirler; yalnızca `status` alanına güvenilir.
+      required: [status]
+      properties:
+        status:
+          type: string
+    Problem:
+      type: object
+      description: RFC 9457 hata gövdesi. Karar yalnızca `code` alanına göre verilir.
+      required: [title, status, code]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        code:
+          type: string
+    InvalidRequestProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            code:
+              enum: [INVALID_REQUEST]
+    IdempotencyKeyReusedProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            code:
+              enum: [IDEMPOTENCY_KEY_REUSED]
+    TransferNotFoundProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            code:
+              enum: [TRANSFER_NOT_FOUND]

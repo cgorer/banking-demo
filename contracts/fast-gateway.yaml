@@ -1,0 +1,340 @@
+openapi: 3.1.0
+info:
+  title: FAST Gateway API (karşı banka simülatörü)
+  version: 1.0.0
+  description: |
+    Kabul edilen ödeme geri alınamaz; iptal uç noktası yoktur.
+
+    Cevap hiç gelmeyebilir. O durumda sonuç `GET /payments/{transferId}` ile sorgulanır.
+
+    `TEMPORARILY_UNAVAILABLE` kodlu `503` dışındaki her 5xx cevabının sonucu belirsizdir: iş
+    yapılmış da olabilir, yapılmamış da.
+servers:
+  - url: http://localhost:8382
+# V1'de kimlik doğrulama yoktur (SPEC 16).
+security: []
+paths:
+  /payments/{transferId}:
+    parameters:
+      - $ref: "#/components/parameters/TransferId"
+    put:
+      operationId: sendPayment
+      summary: Ödemeyi karşı bankaya gönder
+      description: |
+        Karar saklanır: aynı `transferId` ve aynı içerikle gelen her çağrı ilk cevabı alır, ret
+        dahil. İş ikinci kez yapılmaz. Aynı `transferId` farklı içerikle gelirse
+        `409 IDEMPOTENCY_CONFLICT` döner ve kayıt değişmez.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentRequest"
+            example:
+              senderIban: TR060006200000000000001001
+              receiverIban: TR540006400000000000002001
+              amount: "100.00"
+      responses:
+        "200":
+          description: Ödeme kabul edildi, geri alınamaz
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedPayment"
+              example:
+                transferId: 7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34
+                status: ACCEPTED
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/PaymentRejected"
+        "503":
+          $ref: "#/components/responses/TemporarilyUnavailable"
+    get:
+      operationId: getPayment
+      summary: Ödemenin sonucunu sorgula
+      responses:
+        "200":
+          description: Karşı bankanın kesin kararı
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+              example:
+                transferId: 7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34
+                status: REJECTED
+                rejectionCode: RECEIVER_ACCOUNT_CLOSED
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          $ref: "#/components/responses/PaymentNotFound"
+        "503":
+          $ref: "#/components/responses/TemporarilyUnavailable"
+  /simulator/behaviors/{receiverIban}:
+    parameters:
+      - $ref: "#/components/parameters/ReceiverIban"
+    put:
+      operationId: setBehavior
+      summary: Alıcı IBAN için simülatör davranışını ayarla
+      description: |
+        Yalnızca testler ve demo içindir; `transfer` bu adresi çağırmaz. Önceki ayarın yerine geçer.
+        Kararı verilmiş ödemeleri etkilemez.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Behavior"
+            example:
+              mode: DROP_NO_RESPONSE
+              times: 1
+      responses:
+        "204":
+          description: Ayarlandı
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+  /actuator/health:
+    get:
+      operationId: getHealth
+      summary: Servisin sağlık durumu
+      responses:
+        "200":
+          description: Servis sağlıklı
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: UP
+        "503":
+          description: |
+            Servis ya da veritabanı sağlıksız. Bu cevap `TEMPORARILY_UNAVAILABLE` hata gövdesi taşımaz.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: DOWN
+components:
+  parameters:
+    TransferId:
+      name: transferId
+      in: path
+      required: true
+      description: Havalenin kimliği. Aynı zamanda idempotency anahtarıdır.
+      schema:
+        $ref: "#/components/schemas/TransferId"
+    ReceiverIban:
+      name: receiverIban
+      in: path
+      required: true
+      description: Davranışın uygulanacağı alıcı IBAN.
+      schema:
+        $ref: "#/components/schemas/Iban"
+  responses:
+    InvalidRequest:
+      description: |
+        İstek sözleşmeye uymuyor. Hiçbir şey kaydedilmez.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/InvalidRequestProblem"
+          examples:
+            INVALID_REQUEST:
+              value:
+                title: Geçersiz istek
+                status: 400
+                code: INVALID_REQUEST
+    IdempotencyConflict:
+      description: |
+        Bu `transferId` daha önce farklı içerikle kullanıldı. Mevcut kayıt değişmez.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyConflictProblem"
+          examples:
+            IDEMPOTENCY_CONFLICT:
+              value:
+                title: Kimlik farklı içerikle kullanılmış
+                status: 409
+                code: IDEMPOTENCY_CONFLICT
+    PaymentRejected:
+      description: |
+        Karşı banka ödemeyi kesin olarak reddetti. Ret saklanır: aynı `transferId` sonradan kabul edilmez.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/PaymentRejectedProblem"
+          examples:
+            RECEIVER_ACCOUNT_CLOSED:
+              value:
+                title: Ödeme reddedildi
+                status: 422
+                code: RECEIVER_ACCOUNT_CLOSED
+            FAST_REJECTED:
+              value:
+                title: Ödeme reddedildi
+                status: 422
+                code: FAST_REJECTED
+    PaymentNotFound:
+      description: |
+        Ödeme **şu an** kayıtlı değil. Yoldaki bir istek sonradan ulaşabileceği için bu cevap ödemenin
+        yapılmayacağının kanıtı değildir.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/PaymentNotFoundProblem"
+          examples:
+            PAYMENT_NOT_FOUND:
+              value:
+                title: Ödeme bulunamadı
+                status: 404
+                code: PAYMENT_NOT_FOUND
+    TemporarilyUnavailable:
+      description: |
+        İstek **hiç işlenmedi** ve hiçbir kayıt bırakmadı; güvenle tekrar denenebilir. Servis bu kodu
+        ancak bunu garanti edebiliyorsa döner. Bu cevap bir karar değildir, saklanmaz.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/TemporarilyUnavailableProblem"
+          examples:
+            TEMPORARILY_UNAVAILABLE:
+              value:
+                title: Servis geçici olarak kullanılamıyor
+                status: 503
+                code: TEMPORARILY_UNAVAILABLE
+  schemas:
+    PaymentRequest:
+      type: object
+      required: [senderIban, receiverIban, amount]
+      properties:
+        senderIban:
+          $ref: "#/components/schemas/Iban"
+        receiverIban:
+          $ref: "#/components/schemas/Iban"
+        amount:
+          $ref: "#/components/schemas/Amount"
+    AcceptedPayment:
+      type: object
+      required: [transferId, status]
+      additionalProperties: false
+      properties:
+        transferId:
+          $ref: "#/components/schemas/TransferId"
+        status:
+          const: ACCEPTED
+    Payment:
+      description: "`rejectionCode` yalnızca `REJECTED` ödemede bulunur."
+      oneOf:
+        - $ref: "#/components/schemas/AcceptedPayment"
+        - $ref: "#/components/schemas/RejectedPayment"
+    RejectedPayment:
+      type: object
+      required: [transferId, status, rejectionCode]
+      additionalProperties: false
+      properties:
+        transferId:
+          $ref: "#/components/schemas/TransferId"
+        status:
+          const: REJECTED
+        rejectionCode:
+          type: string
+          enum: [RECEIVER_ACCOUNT_CLOSED, FAST_REJECTED]
+    Behavior:
+      type: object
+      required: [mode]
+      properties:
+        mode:
+          type: string
+          description: |
+            - `ACCEPT`: kabul eder (varsayılan)
+            - `REJECT`: `RECEIVER_ACCOUNT_CLOSED` ile reddeder
+            - `UNAVAILABLE`: `503 TEMPORARILY_UNAVAILABLE` döner, işlemez
+            - `ACCEPT_NO_RESPONSE`: kabul eder, kaydeder, cevap vermez
+            - `DROP_NO_RESPONSE`: kaydetmez, cevap vermez
+          enum: [ACCEPT, REJECT, UNAVAILABLE, ACCEPT_NO_RESPONSE, DROP_NO_RESPONSE]
+        times:
+          type: integer
+          minimum: 1
+          description: Davranışın uygulanacağı ödeme isteği sayısı; dolunca `ACCEPT`'e döner. Verilmezse süresizdir.
+    TransferId:
+      type: string
+      format: uuid
+      examples: ["7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34"]
+    Iban:
+      type: string
+      description: Türkiye IBAN'ı, 26 karakter. Mod-97 kontrolü desenle ifade edilemez; servis ayrıca yapar.
+      minLength: 26
+      maxLength: 26
+      pattern: "^TR[0-9]{8}[0-9A-Z]{16}$"
+      examples: ["TR060006200000000000001001"]
+    Amount:
+      type: string
+      description: Sıfırdan büyük TRY tutarı, tam iki ondalıkla.
+      pattern: "^(?!0\\.00$)(0|[1-9][0-9]{0,16})\\.[0-9]{2}$"
+      examples: ["1250.00"]
+    Health:
+      type: object
+      description: Biçimi Spring Boot Actuator belirler; yalnızca `status` alanına güvenilir.
+      required: [status]
+      properties:
+        status:
+          type: string
+    Problem:
+      type: object
+      description: RFC 9457 hata gövdesi. Karar yalnızca `code` alanına göre verilir.
+      required: [title, status, code]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        code:
+          type: string
+    InvalidRequestProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            code:
+              enum: [INVALID_REQUEST]
+    IdempotencyConflictProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            code:
+              enum: [IDEMPOTENCY_CONFLICT]
+    PaymentRejectedProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            code:
+              enum: [RECEIVER_ACCOUNT_CLOSED, FAST_REJECTED]
+    PaymentNotFoundProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            code:
+              enum: [PAYMENT_NOT_FOUND]
+    TemporarilyUnavailableProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            code:
+              enum: [TEMPORARILY_UNAVAILABLE]
