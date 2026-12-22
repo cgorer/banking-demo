@@ -15,20 +15,34 @@ final class RetryPolicies {
   static final ActivityOptions CHECK =
       options(Duration.ofSeconds(5), backoff(Duration.ofSeconds(1)).setMaximumAttempts(4));
 
-  /** Capture, release ve bildirim; kendi tekrarları #16'da gelir. */
-  static final ActivityOptions SINGLE_ATTEMPT = singleAttempt(Duration.ofSeconds(5));
+  private static final Duration LONGEST_WAIT = Duration.ofMinutes(5);
+
+  /**
+   * Vazgeçilmeyen adımların (capture, release, FAST sonucu) uyarıdan önceki 10 denemesi: 2 sn'den 5
+   * dk'ya büyüyen aralıklarla, yaklaşık 14 dakika.
+   */
+  static final ActivityOptions HOLD_CHANGE = untilAlert(Duration.ofSeconds(5));
+
+  static final ActivityOptions PAYMENT_RESOLUTION = untilAlert(Duration.ofSeconds(15));
+
+  /** Aynı adımların uyarıdan sonraki denemeleri: 5 dk arayla, kesin cevap gelene kadar. */
+  static final ActivityOptions HOLD_CHANGE_AFTER_ALERT = afterAlert(Duration.ofSeconds(5));
+
+  static final ActivityOptions PAYMENT_RESOLUTION_AFTER_ALERT = afterAlert(Duration.ofSeconds(15));
+
+  /** Uyarı ile sonraki deneme arasındaki bekleme; aralık uyarı yüzünden kısalmaz. */
+  static final Duration WAIT_AFTER_ALERT = LONGEST_WAIT;
+
+  static final ActivityOptions NOTIFICATION =
+      options(
+          Duration.ofSeconds(5),
+          backoff(Duration.ofSeconds(1)).setMaximumInterval(LONGEST_WAIT).setMaximumAttempts(10));
 
   /**
    * Temporal FAST gönderimini asla kendisi tekrarlamaz (SPEC-temporal 3.4). Tekrara, önceki
    * denemenin sonucuna bakarak workflow karar verir.
    */
   static final ActivityOptions PAYMENT = singleAttempt(Duration.ofSeconds(8));
-
-  /** FAST sonucunu öğrenme: 2 sn'den 5 dk'ya büyüyen aralıklarla, kesin cevap gelene kadar. */
-  static final ActivityOptions PAYMENT_RESOLUTION =
-      options(
-          Duration.ofSeconds(15),
-          backoff(Duration.ofSeconds(2)).setMaximumInterval(Duration.ofMinutes(5)));
 
   /** FAST gönderimleri arasındaki beklemeler; ilk gönderimle birlikte 5 deneme eder. */
   static final List<Duration> PAYMENT_WAITS =
@@ -48,6 +62,16 @@ final class RetryPolicies {
 
   private static RetryOptions.Builder backoff(Duration firstWait) {
     return RetryOptions.newBuilder().setInitialInterval(firstWait).setBackoffCoefficient(2);
+  }
+
+  private static ActivityOptions untilAlert(Duration startToClose) {
+    return options(
+        startToClose,
+        backoff(Duration.ofSeconds(2)).setMaximumInterval(LONGEST_WAIT).setMaximumAttempts(10));
+  }
+
+  private static ActivityOptions afterAlert(Duration startToClose) {
+    return options(startToClose, backoff(LONGEST_WAIT).setMaximumInterval(LONGEST_WAIT));
   }
 
   private static ActivityOptions singleAttempt(Duration startToClose) {

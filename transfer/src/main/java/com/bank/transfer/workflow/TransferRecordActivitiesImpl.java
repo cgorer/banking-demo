@@ -44,6 +44,12 @@ class TransferRecordActivitiesImpl implements TransferRecordActivities {
   }
 
   @Override
+  public void markNotificationFailed(UUID transferId) {
+    transfers.markNotificationFailed(transferId);
+    log.warn("Müşteri bilgilendirilemedi transferId={}", transferId);
+  }
+
+  @Override
   public void requireAttention(UUID transferId) {
     transfers.requireAttention(transferId);
     log.error("Havale incelenmeli, nedeni Temporal geçmişinde transferId={}", transferId);
