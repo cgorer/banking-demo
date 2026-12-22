@@ -99,6 +99,9 @@ paths:
     get:
       operationId: getHealth
       summary: Servisin sağlık durumu
+      description: |
+        `Accept: application/json` gönderilirse `application/json`, `Accept` yoksa ya da `*/*` ise
+        Actuator'ın kendi medya tipi döner. Gövde aynıdır.
       responses:
         "200":
           description: Servis sağlıklı
@@ -108,11 +111,21 @@ paths:
                 $ref: "#/components/schemas/Health"
               example:
                 status: UP
+            application/vnd.spring-boot.actuator.v3+json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: UP
         "503":
           description: |
             Servis ya da veritabanı sağlıksız. Bu cevap `TEMPORARILY_UNAVAILABLE` hata gövdesi taşımaz.
           content:
             application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: DOWN
+            application/vnd.spring-boot.actuator.v3+json:
               schema:
                 $ref: "#/components/schemas/Health"
               example:
