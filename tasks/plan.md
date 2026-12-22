@@ -1,12 +1,12 @@
 # Uygulama Planı: FAST Havale Sistemi — V1
 
-Kaynak spec: `SPEC.md`
+Kaynak spec: `SPEC.md` ve onu değiştiren `SPEC-temporal.md` (metinde "T"; çelişirlerse o geçerlidir)
 
 Görevler GitHub Issues'da izlenir: [huseyinbabal/banking-demo](https://github.com/huseyinbabal/banking-demo/issues). Durum, kabul kriterleri ve doğrulama adımları oradadır; bu dosya yalnızca sırayı, teknik kararları ve riskleri tutar. `tasks/todo.md` yoktur.
 
 ## Yaklaşım
 
-Önce sözleşmeler ve örnek bir servis (fraud), sonra diğer katılımcılar, sonra gerçek beş servisle mutlu yol. Hata senaryoları çalışan mutlu yolun üstüne, spec'teki gruplarla eklenir. Çökme testleri en sondadır ama dayandıkları kayıt modeli (#11) baştan kurulur.
+Önce sözleşmeler ve örnek bir servis (fraud), sonra diğer katılımcılar, sonra gerçek beş servisle mutlu yol. Hata senaryoları çalışan mutlu yolun üstüne, spec'teki gruplarla eklenir. Çökme testleri en sondadır; dayandıkları Temporal altyapısı #11 ile gelir.
 
 ## Bağımlılıklar
 
@@ -18,10 +18,18 @@ flowchart LR
     3 --> 6 --> 7 --> 12
     3 --> 8 --> 12
     3 --> 9 --> 10 --> 11 --> 12
-    12 --> 13 --> 14 --> 15 --> 16 --> 17 --> 18 --> 19 --> 20
+    11 --> 32
+    12 --> 13 --> 14 --> 15 --> 16
+    16 --> 17 --> 19
+    16 --> 18 --> 19
+    32 --> 18
+    16 --> 33 --> 20
+    19 --> 20
 ```
 
-**Paralel yapılabilir:** #1 ile #2. #3 bittikten sonra dört kol: account (#4, #5), fast-gateway (#6, #7), notification (#8), transfer (#9, #10, #11). Kolların ortak dosyası yalnızca üst `pom.xml`'deki modül listesidir. #13'ten sonrası aynı karar kodunu değiştirdiği için sıralıdır.
+#1-#10 tamamlandı.
+
+**Paralel yapılabilir:** #11 bitince #12 ile #32; #16 bitince #17, #18 ve #33. #13-#16 aynı workflow kodunu değiştirdiği için sıralıdır.
 
 ## Görevler
 
@@ -47,10 +55,11 @@ Kontrol noktası: dört katılımcının testleri geçer; AC-28..AC-32 yeşil; S
 
 - [#9](https://github.com/huseyinbabal/banking-demo/issues/9) Transfer: havale başlatma ve sorgulama (önce: #3)
 - [#10](https://github.com/huseyinbabal/banking-demo/issues/10) Transfer: katılımcı istemcileri ve cevap sınıflandırma (önce: #9)
-- [#11](https://github.com/huseyinbabal/banking-demo/issues/11) Transfer: saga işçisi ve mutlu yol (önce: #10)
+- [#11](https://github.com/huseyinbabal/banking-demo/issues/11) Transfer: Temporal ile mutlu yol (önce: #10)
 - [#12](https://github.com/huseyinbabal/banking-demo/issues/12) Compose ortamı ve uçtan uca mutlu yol (önce: #5, #7, #8, #11)
+- [#32](https://github.com/huseyinbabal/banking-demo/issues/32) Transfer: workflow başlatma güvencesi (önce: #11)
 
-Kontrol noktası: `docker compose up --build -d --wait` sonrası elle yapılan havale COMPLETED olur; AC-01 gerçek beş servisle yeşil. Hata senaryolarına geçmeden insan onayı.
+Kontrol noktası: `docker compose up --build -d --wait` sonrası elle yapılan havale COMPLETED olur ve Temporal arayüzünde görünür; AC-01 gerçek beş servisle yeşil. Hata senaryolarına geçmeden insan onayı.
 
 ### [Aşama 4: Hata senaryoları](https://github.com/huseyinbabal/banking-demo/milestone/4)
 
@@ -59,16 +68,17 @@ Kontrol noktası: `docker compose up --build -d --wait` sonrası elle yapılan h
 - [#15](https://github.com/huseyinbabal/banking-demo/issues/15) Timeout: sonucu belirsiz çağrılar (önce: #14)
 - [#16](https://github.com/huseyinbabal/banking-demo/issues/16) Pivottan sonrası, telafi hataları ve inceleme durumu (önce: #15)
 
-Kontrol noktası: AC-03..AC-24 yeşil; SPEC 4.2 karar tablosu ile kod birlikte gözden geçirilir. Belirsiz FAST denemesi varken release çağıran yol yoktur.
+Kontrol noktası: AC-03..AC-24 ve AC-42 yeşil; SPEC 4.2 karar tablosu ile workflow kodu birlikte gözden geçirilir. Belirsiz FAST denemesi varken release çağıran yol yoktur.
 
 ### [Aşama 5: Çökme ve tutarlılık](https://github.com/huseyinbabal/banking-demo/milestone/5)
 
 - [#17](https://github.com/huseyinbabal/banking-demo/issues/17) Çökmeden sonra devam etme (önce: #16)
-- [#18](https://github.com/huseyinbabal/banking-demo/issues/18) Birden fazla orchestrator örneği (önce: #17)
-- [#19](https://github.com/huseyinbabal/banking-demo/issues/19) Uçtan uca kritik hatalar (önce: #18)
-- [#20](https://github.com/huseyinbabal/banking-demo/issues/20) Genel tutarlılık testi ve README (önce: #19)
+- [#18](https://github.com/huseyinbabal/banking-demo/issues/18) Birden fazla orchestrator örneği (önce: #16, #32)
+- [#33](https://github.com/huseyinbabal/banking-demo/issues/33) Kayıtlı workflow geçmişleriyle uyumluluk testi (önce: #16)
+- [#19](https://github.com/huseyinbabal/banking-demo/issues/19) Uçtan uca kritik hatalar (önce: #17, #18)
+- [#20](https://github.com/huseyinbabal/banking-demo/issues/20) Genel tutarlılık testi, README ve spec birleştirme (önce: #19, #33)
 
-Kontrol noktası: 38 başarı kriterinin her biri en az bir testle eşleşir; `./mvnw clean verify` temiz geçer; son inceleme.
+Kontrol noktası: 43 başarı kriterinin her biri en az bir testle eşleşir; `./mvnw clean verify` temiz geçer; son inceleme.
 
 ## Teknik kararlar
 
@@ -80,23 +90,28 @@ Geçici bir projede Java 25 ve Spring Boot 4.1.2 ile denendi (2026-12-22):
 | HTTP istemcisi: `RestClient` + JDK `HttpClient` | Bağlantı reddi (`ConnectException`), bağlantı timeout'u (`HttpConnectTimeoutException`) ve cevap timeout'u (`HttpTimeoutException`) ayrı tiplerle gelir. `HttpURLConnection` tabanlı istemci iki timeout'u aynı tiple bildirdiği için elendi. |
 | `jdk.httpclient.redirects.retrylimit=1` | Bağlantı koptuğunda JDK istemcisi `GET`'i kendiliğinden ikinci kez gönderdi. Bu ayarla tek istek gitti. `PUT` ve `POST` zaten tekrarlanmadı. İlk istemciden önce ayarlanmalıdır. |
 | WireMock standalone 3.13.3 | Gecikme ve bağlantı koparma Spring Boot 4.1.2 ile sorunsuz çalıştı. 4.x henüz beta. |
+| Temporal: `temporal-spring-boot-starter` 1.42.0, sunucu `temporalio/temporal:1.11.0` | Java 25 ve Spring Boot 4.1.2 ile gerçek sunucuda çalıştı. Zaman aşımı workflow'a ayrı bir hata olarak ulaşıyor, aynı kimlik ikinci kez başlatılamıyor, testte beklemeler atlanabiliyor (T 4). |
 | Testcontainers 2 + `postgres:18-alpine` + Flyway | Birlikte açıldı ve migration çalıştı. |
 
 Denenmemiş tasarım kararları:
 
-- Saga kararları tek saf sınıfta (`SagaDecider`) toplanır: girdi adım, sonuç ve deneme geçmişi; çıktı sonraki durum. SPEC 4.2 tablosu bu sınıfın birim testidir.
-- `STARTED` deneme kaydı, kilit ve `version` alanı ilk işçiyle (#11) gelir. Sonradan eklemek işçiyi yeniden yazdırırdı.
+- Kararlar workflow kodundadır ve `TestWorkflowEnvironment` ile sınanır. Ayrı bir `SagaDecider` ve `saga` tablosu yoktur.
+- FAST gönderimi her zaman tek denemelik activity'dir. Belirsiz sonuç ayrı bir activity'ye geçer ve geri dönmez (T 3.4).
+- Hata yolları gelene kadar (#13-#16) başarılı olmayan her adım havaleyi incelemeye alır; release yapılmaz.
 - `e2e-tests`, `compose.yaml`'ı değil Testcontainers'ı kullanır; geliştiricinin açık ortamıyla port çakışmaz.
 
 ## Riskler
 
 | Risk | Etki | Önlem |
 |---|---|---|
-| Belirsiz bir hatanın `NOT_PROCESSED` sayılması: giden paranın blokesi kalkar | Yüksek | Sınıflandırma #10'da tek başına kanıtlanır. Tanınmayan her hata `UNKNOWN` sayılır. #15'te hiçbir belirsiz geçmişin release üretmediği test edilir. |
+| Belirsiz bir hatanın `NOT_PROCESSED` sayılması: giden paranın blokesi kalkar | Yüksek | Sınıflandırma #10'da tek başına kanıtlanır. Tanınmayan her hata `UNKNOWN` sayılır. #15'te gönderim sonuçlarının bütün sıralamaları denenir (AC-42). |
 | İstisna zincirinin sarmalanması: yukarıdaki ayar bağlantı reddini `IOException` içine koyuyor | Yüksek | Sınıflandırıcı en dıştaki nedene değil tüm zincire bakar. `HttpConnectTimeoutException`, üst tipi `HttpTimeoutException`'dan önce kontrol edilir. |
-| Tekrar deneme sayaçları nedeniyle testlerin yavaşlaması | Orta | Süreler ayardan milisaniyeye indirilir. Gerçek değerler yalnızca birim testinde kontrol edilir. |
-| Eş zamanlılık ve çökme testlerinin kararsız olması | Orta | Sabit bekleme yok; işçi belirli noktalarda durdurulur, sonuç Awaitility ile beklenir. |
-| Uçtan uca ortamın ağırlığı (10 konteyner) | Orta | Senaryoların çoğu WireMock ile sınanır; gerçek ortamda yalnızca kritik olanlar çalışır. |
+| FAST gönderiminde Temporal'ın otomatik tekrarının açık kalması: çökmeden sonra ödeme sorgulanmadan yinelenir | Yüksek | Bütün activity'lerin tekrar ayarı açıkça yazılır, varsayılana bırakılmaz (varsayılan sınırsız tekrardır). #17 çökmeden sonra ilk çağrının `GET` olduğunu kanıtlar. |
+| Workflow kodunun aynı geçmişle farklı karar vermesi: süren havaleler durur | Orta | Workflow'da saat, rastgelelik, HTTP ve veritabanı yoktur. #33 kayıtlı geçmişleri yeniden oynatır. |
+| Havale yazılıp workflow'un başlamaması | Yüksek | #32'nin tamamlama görevi; #32 bitene kadar bu açık bilinir. |
+| Tekrar beklemeleri nedeniyle testlerin yavaşlaması | Orta | `TestWorkflowEnvironment` beklemeleri atlar; gerçek süreler sınanır. |
+| Eş zamanlılık ve çökme testlerinin kararsız olması | Orta | Sabit bekleme yok; uygulama belirli çağrılarda durdurulur, sonuç Awaitility ile beklenir. |
+| Uçtan uca ortamın ağırlığı (11 konteyner) | Orta | Senaryoların çoğu WireMock ile sınanır; gerçek ortamda yalnızca kritik olanlar çalışır. |
 
 ## Açık sorular
 
