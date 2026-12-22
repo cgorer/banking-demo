@@ -9,6 +9,12 @@ spring:
     url: jdbc:postgresql://localhost:15082/transfer
     username: transfer
     password: transfer
+  temporal:
+    connection:
+      target: localhost:7233
+    workers-auto-discovery:
+      workflow-packages: com.bank.transfer.workflow
+      register-activity-beans: true
 
 # Uzak çağrıların adresleri ve süreleri (SPEC 4.4).
 participants:
