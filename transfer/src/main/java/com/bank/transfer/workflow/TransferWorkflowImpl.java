@@ -1,20 +1,19 @@
 package com.bank.transfer.workflow;
 
 import com.bank.transfer.domain.FailureCode;
-import io.temporal.activity.ActivityOptions;
-import io.temporal.common.RetryOptions;
+import com.bank.transfer.domain.TransferStatus;
 import io.temporal.failure.ActivityFailure;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.spring.boot.WorkflowImpl;
 import io.temporal.workflow.Workflow;
-import java.time.Duration;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 /**
- * Adımların sırası ve kesin retlerden sonraki yol (SPEC 4.2). Geçici ve belirsiz hatalar ele
- * alınana kadar (#14-#16) havaleyi incelemeye bırakır: bloke kaldırılmaz, ödeme yinelenmez.
+ * Adımların sırası, geçici hatalarda vazgeçme ve kesin retlerden sonraki yol (SPEC 4.2). FAST'in
+ * belirsiz sonuçları (#15) ile capture, release ve bildirim hataları (#16) ele alınana kadar
+ * havaleyi incelemeye bırakır: bloke kaldırılmaz, ödeme yinelenmez.
  *
  * <p>Aynı geçmişle her zaman aynı kararı vermelidir: burada saat, rastgelelik, HTTP ve veritabanı
  * kullanılmaz.
@@ -29,28 +28,14 @@ public class TransferWorkflowImpl implements TransferWorkflow {
   private static final Set<FailureCode> PAYMENT_REJECTIONS =
       Set.of(FailureCode.RECEIVER_ACCOUNT_CLOSED, FailureCode.FAST_REJECTED);
 
-  // Temporal'ın varsayılanı sınırsız tekrardır; her activity'nin sınırı açıkça yazılır.
-  private static final RetryOptions SINGLE_ATTEMPT =
-      RetryOptions.newBuilder().setMaximumAttempts(1).build();
-
+  private final ParticipantActivities checks =
+      Workflow.newActivityStub(ParticipantActivities.class, RetryPolicies.CHECK);
   private final ParticipantActivities participants =
-      Workflow.newActivityStub(ParticipantActivities.class, singleAttempt(Duration.ofSeconds(5)));
-
+      Workflow.newActivityStub(ParticipantActivities.class, RetryPolicies.SINGLE_ATTEMPT);
   private final PaymentActivities payments =
-      Workflow.newActivityStub(PaymentActivities.class, singleAttempt(Duration.ofSeconds(8)));
-
+      Workflow.newActivityStub(PaymentActivities.class, RetryPolicies.PAYMENT);
   private final TransferRecordActivities transferRecord =
-      Workflow.newActivityStub(
-          TransferRecordActivities.class,
-          ActivityOptions.newBuilder()
-              .setStartToCloseTimeout(Duration.ofSeconds(5))
-              .setRetryOptions(
-                  RetryOptions.newBuilder()
-                      .setInitialInterval(Duration.ofSeconds(1))
-                      .setBackoffCoefficient(2)
-                      .setMaximumInterval(Duration.ofMinutes(1))
-                      .build())
-              .build());
+      Workflow.newActivityStub(TransferRecordActivities.class, RetryPolicies.TRANSFER_RECORD);
 
   @Override
   public void run(UUID transferId) {
@@ -63,29 +48,10 @@ public class TransferWorkflowImpl implements TransferWorkflow {
   }
 
   private void transfer(UUID transferId) {
-    var fraudCheck = participants.checkFraud(transferId);
-    if (!fraudCheck.succeeded()) {
-      finishUnsuccessfully(transferId, fraudCheck.businessRejection(FRAUD_REJECTIONS));
-      return;
-    }
-
-    var hold = participants.placeHold(transferId);
-    if (!hold.succeeded()) {
-      if (hold.conflicted()) {
-        throw needsReview("Bloke", hold);
-      }
-      var rejection = hold.businessRejection(HOLD_REJECTIONS);
-      if (rejection.isEmpty()) {
-        release(transferId); // Önceki belirsiz bir deneme bloke koymuş olabilir.
-      }
-      finishUnsuccessfully(transferId, rejection);
-      return;
-    }
-
-    var payment = sendPayment(transferId);
-    if (payment.isPresent()) {
-      release(transferId);
-      finishUnsuccessfully(transferId, payment);
+    var refusal =
+        checkFraud(transferId).or(() -> placeHold(transferId)).or(() -> sendPayment(transferId));
+    if (refusal.isPresent()) {
+      finishUnsuccessfully(transferId, refusal.get());
       return;
     }
 
@@ -97,20 +63,81 @@ public class TransferWorkflowImpl implements TransferWorkflow {
     notifyCustomer(transferId);
   }
 
-  /**
-   * @return karşı bankanın ret nedeni; ödemeyi kabul ettiyse boş. Başka her cevap incelemeye gider,
-   *     çünkü release'e yalnızca kesin ret izin verir (SPEC 4.2).
-   */
-  private Optional<FailureCode> sendPayment(UUID transferId) {
-    var payment = payments.sendPayment(transferId);
+  /** Bu ve sonraki iki adım, havale sürüyorsa boş döner. Dolu dönerse geride bloke kalmamıştır. */
+  private Optional<Refusal> checkFraud(UUID transferId) {
+    StepResult check;
+    try {
+      check = checks.checkFraud(transferId);
+    } catch (ActivityFailure e) {
+      return Optional.of(Refusal.failed(FailureCode.FRAUD_UNAVAILABLE));
+    }
+    return check.succeeded() ? Optional.empty() : Optional.of(refusalOf(check, FRAUD_REJECTIONS));
+  }
+
+  private Optional<Refusal> placeHold(UUID transferId) {
+    StepResult hold;
+    try {
+      hold = checks.placeHold(transferId);
+    } catch (ActivityFailure e) {
+      release(transferId); // Cevabı kaybolan bir deneme bloke koymuş olabilir.
+      return Optional.of(Refusal.failed(FailureCode.ACCOUNT_UNAVAILABLE));
+    }
+    if (hold.succeeded()) {
+      return Optional.empty();
+    }
+    if (hold.conflicted()) {
+      throw needsReview("Bloke", hold);
+    }
+    var refusal = refusalOf(hold, HOLD_REJECTIONS);
+    if (refusal.status() == TransferStatus.FAILED) {
+      release(transferId); // Aynı nedenle: önceki deneme bloke koymuş olabilir.
+    }
+    return Optional.of(refusal);
+  }
+
+  /** Release'e yalnızca karşı bankanın kesin reddi ya da hiç işlenmemiş denemeler izin verir. */
+  private Optional<Refusal> sendPayment(UUID transferId) {
+    var answer = sendUntilProcessed(transferId);
+    if (answer.isEmpty()) {
+      release(transferId);
+      return Optional.of(Refusal.failed(FailureCode.FAST_UNAVAILABLE));
+    }
+    var payment = answer.get();
     if (payment.succeeded()) {
       return Optional.empty();
     }
-    var rejection = payment.businessRejection(PAYMENT_REJECTIONS);
-    if (rejection.isEmpty()) {
+    var refusal = refusalOf(payment, PAYMENT_REJECTIONS);
+    if (refusal.status() == TransferStatus.FAILED) {
       throw needsReview("FAST", payment);
     }
-    return rejection;
+    release(transferId);
+    return Optional.of(refusal);
+  }
+
+  /**
+   * @return karşı bankanın cevabı; hiçbir deneme işlenmediyse boş
+   * @throws ActivityFailure bir denemenin sonucu belirsizse; ondan sonra yeniden gönderilmez
+   */
+  private Optional<StepResult> sendUntilProcessed(UUID transferId) {
+    var waits = RetryPolicies.PAYMENT_WAITS.iterator();
+    while (true) {
+      try {
+        return Optional.of(payments.sendPayment(transferId));
+      } catch (ActivityFailure e) {
+        if (!wasNotProcessed(e)) {
+          throw e;
+        }
+      }
+      if (!waits.hasNext()) {
+        return Optional.empty();
+      }
+      Workflow.sleep(waits.next());
+    }
+  }
+
+  private static boolean wasNotProcessed(ActivityFailure failure) {
+    return failure.getCause() instanceof ApplicationFailure cause
+        && cause.getType().equals(PaymentActivities.NOT_PROCESSED);
   }
 
   private void release(UUID transferId) {
@@ -120,12 +147,19 @@ public class TransferWorkflowImpl implements TransferWorkflow {
     }
   }
 
-  /** Para düşmedi ve bloke yok. İş reddi yoksa neden bizim hatamızdır. */
-  private void finishUnsuccessfully(UUID transferId, Optional<FailureCode> rejection) {
-    if (rejection.isPresent()) {
-      transferRecord.reject(transferId, rejection.get());
+  /** Sözleşmede tanımlı olmayan ret bizim hatamızdır. */
+  private static Refusal refusalOf(StepResult result, Set<FailureCode> codesOfStep) {
+    return result
+        .businessRejection(codesOfStep)
+        .map(code -> new Refusal(TransferStatus.REJECTED, code))
+        .orElse(Refusal.failed(FailureCode.INTERNAL_ERROR));
+  }
+
+  private void finishUnsuccessfully(UUID transferId, Refusal refusal) {
+    if (refusal.status() == TransferStatus.REJECTED) {
+      transferRecord.reject(transferId, refusal.code());
     } else {
-      transferRecord.fail(transferId, FailureCode.INTERNAL_ERROR);
+      transferRecord.fail(transferId, refusal.code());
     }
     notifyCustomer(transferId);
   }
@@ -144,10 +178,10 @@ public class TransferWorkflowImpl implements TransferWorkflow {
         "UNEXPECTED_REJECTION");
   }
 
-  private static ActivityOptions singleAttempt(Duration startToClose) {
-    return ActivityOptions.newBuilder()
-        .setStartToCloseTimeout(startToClose)
-        .setRetryOptions(SINGLE_ATTEMPT)
-        .build();
+  /** Havalenin neden yapılmadığı; müşterinin göreceği durum ve kod. */
+  private record Refusal(TransferStatus status, FailureCode code) {
+    static Refusal failed(FailureCode code) {
+      return new Refusal(TransferStatus.FAILED, code);
+    }
   }
 }

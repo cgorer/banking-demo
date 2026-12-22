@@ -9,12 +9,16 @@ import io.temporal.client.WorkflowOptions;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.testing.TestWorkflowEnvironment;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -58,13 +62,73 @@ class TransferWorkflowTest {
     assertThat(activities.calls).isEqualTo(HAPPY_PATH);
   }
 
+  /** Bu adımların kendi tekrarları #15 ve #16'da gelir. */
   @ParameterizedTest
-  @ValueSource(
-      strings = {"checkFraud", "placeHold", "sendPayment", "captureHold", "notifyCustomer"})
-  void failedStepIsNotRepeatedAndLeavesTheTransferForReview(String step) {
-    activities.failedStep = step;
+  @ValueSource(strings = {"sendPayment", "captureHold", "notifyCustomer"})
+  void stepWithoutAClearResultIsNotRepeatedAndLeavesTheTransferForReview(String step) {
+    activities.failures.put(step, failures("UNKNOWN", 100));
 
     assertStoppedAt(step);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "checkFraud,  NOT_PROCESSED, 1;2;4,    fail FRAUD_UNAVAILABLE",
+    "checkFraud,  UNKNOWN,       1;2;4,    fail FRAUD_UNAVAILABLE",
+    "placeHold,   NOT_PROCESSED, 1;2;4,    releaseHold; fail ACCOUNT_UNAVAILABLE",
+    "placeHold,   UNKNOWN,       1;2;4,    releaseHold; fail ACCOUNT_UNAVAILABLE",
+    "sendPayment, NOT_PROCESSED, 2;4;8;16, releaseHold; fail FAST_UNAVAILABLE",
+  })
+  void ac09_ac10_ac11_ac12_stepIsRepeatedWithGrowingWaitsThenGivenUp(
+      String step, String failure, String waits, String ending) {
+    activities.failures.put(step, failures(failure, 100));
+
+    runTransfer();
+
+    assertWaits(step, waits);
+    assertThat(activities.calls.stream().filter(call -> !call.equals(step)))
+        .containsExactlyElementsOf(
+            callsUntil(step, ending + "; notifyCustomer; markNotified").stream()
+                .filter(call -> !call.equals(step))
+                .toList());
+  }
+
+  @ParameterizedTest
+  @CsvSource({"checkFraud, 3, 1;2;4", "placeHold, 3, 1;2;4", "sendPayment, 4, 2;4;8;16"})
+  void ac08_transferContinuesWhenTheLastAttemptSucceeds(String step, int failed, String waits) {
+    activities.failures.put(step, failures("NOT_PROCESSED", failed));
+
+    runTransfer();
+
+    assertWaits(step, waits);
+    assertThat(activities.calls.stream().distinct().toList()).isEqualTo(HAPPY_PATH);
+  }
+
+  /** Belirsiz bir denemeden sonra ödeme sorgulanmadan yinelenmez, bloke kalkmaz. */
+  @Test
+  void paymentIsNotRepeatedAfterAnUncertainAttempt() {
+    activities.failures.put(
+        "sendPayment", new ArrayDeque<>(List.of("NOT_PROCESSED", "UNKNOWN", "NOT_PROCESSED")));
+
+    assertThatThrownBy(this::runTransfer).isInstanceOf(WorkflowFailedException.class);
+
+    assertThat(activities.calls)
+        .containsExactly(
+            "checkFraud", "placeHold", "sendPayment", "sendPayment", "requireAttention");
+  }
+
+  /**
+   * Release'in geçici hatası ödemenin hatası sanılıp reddedilmiş ödeme yeniden gönderilmemelidir.
+   */
+  @Test
+  void rejectedPaymentIsNotRepeatedWhenTheReleaseFails() {
+    activities.results.put("sendPayment", new StepResult(422, "FAST_REJECTED"));
+    activities.failures.put("releaseHold", failures("NOT_PROCESSED", 100));
+
+    assertThatThrownBy(this::runTransfer).isInstanceOf(WorkflowFailedException.class);
+
+    assertThat(activities.calls)
+        .isEqualTo(callsUntil("sendPayment", "releaseHold; requireAttention"));
   }
 
   @ParameterizedTest
@@ -124,6 +188,21 @@ class TransferWorkflowTest {
         .isEqualTo(callsUntil("sendPayment", "releaseHold; requireAttention"));
   }
 
+  private static Queue<String> failures(String type, int count) {
+    return new ArrayDeque<>(Collections.nCopies(count, type));
+  }
+
+  /** Test sunucusunun saati beklemeleri atlar ama süreyi doğru gösterir; rastgelelik yoktur. */
+  private void assertWaits(String step, String expectedSeconds) {
+    var startedAt = activities.startTimes.get(step);
+    var waits = new ArrayList<Long>();
+    for (var i = 1; i < startedAt.size(); i++) {
+      waits.add(Math.round((startedAt.get(i) - startedAt.get(i - 1)) / 1000.0));
+    }
+    assertThat(waits.stream().map(String::valueOf).collect(Collectors.joining(";")))
+        .isEqualTo(expectedSeconds);
+  }
+
   private void assertStoppedAt(String step) {
     assertThatThrownBy(this::runTransfer).isInstanceOf(WorkflowFailedException.class);
 
@@ -149,12 +228,13 @@ class TransferWorkflowTest {
         .run(UUID.randomUUID());
   }
 
-  private static final class FakeActivities
+  private final class FakeActivities
       implements ParticipantActivities, PaymentActivities, TransferRecordActivities {
 
     private final List<String> calls = new CopyOnWriteArrayList<>();
     private final Map<String, StepResult> results = new ConcurrentHashMap<>();
-    private volatile String failedStep;
+    private final Map<String, Queue<String>> failures = new ConcurrentHashMap<>();
+    private final Map<String, List<Long>> startTimes = new ConcurrentHashMap<>();
 
     @Override
     public StepResult checkFraud(UUID transferId) {
@@ -213,8 +293,12 @@ class TransferWorkflowTest {
 
     private StepResult answer(String step) {
       calls.add(step);
-      if (step.equals(failedStep)) {
-        throw ApplicationFailure.newFailure("cevap yok", "UNKNOWN");
+      startTimes
+          .computeIfAbsent(step, key -> new CopyOnWriteArrayList<>())
+          .add(temporal.currentTimeMillis());
+      var failure = failures.getOrDefault(step, new ArrayDeque<>()).poll();
+      if (failure != null) {
+        throw ApplicationFailure.newFailure("cevap yok", failure);
       }
       return results.getOrDefault(step, StepResult.success());
     }

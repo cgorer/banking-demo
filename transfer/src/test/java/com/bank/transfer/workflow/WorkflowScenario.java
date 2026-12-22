@@ -57,7 +57,7 @@ abstract class WorkflowScenario {
   void awaitWorkflow(UUID transferId, WorkflowExecutionStatus status) {
     var workflow = temporal.newUntypedWorkflowStub("transfer-" + transferId);
     await()
-        .atMost(Duration.ofSeconds(10))
+        .atMost(Duration.ofSeconds(20))
         .pollInterval(Duration.ofMillis(50))
         .untilAsserted(() -> assertThat(workflow.describe().getStatus()).isEqualTo(status));
   }
