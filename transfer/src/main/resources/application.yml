@@ -10,6 +10,22 @@ spring:
     username: transfer
     password: transfer
 
+# Uzak çağrıların adresleri ve süreleri (SPEC 4.4).
+participants:
+  connect-timeout: 1s
+  account:
+    base-url: http://localhost:8182
+    response-timeout: 2s
+  fraud:
+    base-url: http://localhost:8282
+    response-timeout: 2s
+  fast-gateway:
+    base-url: http://localhost:8382
+    response-timeout: 5s
+  notification:
+    base-url: http://localhost:8482
+    response-timeout: 2s
+
 management:
   endpoint:
     health:

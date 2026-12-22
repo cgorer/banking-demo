@@ -11,7 +11,7 @@ import java.util.Map;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
-/** Gerçek cevapları {@code contracts/} altındaki OpenAPI 3.1 dosyasıyla karşılaştırır. */
+/** İstek ve cevapları {@code contracts/} altındaki OpenAPI 3.1 dosyasıyla karşılaştırır. */
 public final class OpenApiContract {
 
   private static final String ID = "https://bank.test/contract";
@@ -46,6 +46,21 @@ public final class OpenApiContract {
         .as(call + " " + mediaType + " sözleşmede tanımlı olmalı")
         .isFalse();
 
+    assertMatches(pointer, body, call);
+  }
+
+  public void assertRequest(String method, String path, String body) {
+    var call = "%s %s isteği".formatted(method, path);
+    var pointer =
+        "/paths/%s/%s/requestBody/content/application~1json/schema"
+            .formatted(escape(path), method.toLowerCase());
+    assertThat(document.at(pointer).isMissingNode())
+        .as(call + " sözleşmede tanımlı olmalı")
+        .isFalse();
+    assertMatches(pointer, body, call);
+  }
+
+  private void assertMatches(String pointer, String body, String call) {
     var schema = schemas.getSchema(SchemaLocation.of(ID + "#" + pointer));
     assertThat(schema.validate(body, InputFormat.JSON)).as(call + " " + body).isEmpty();
   }
