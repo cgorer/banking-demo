@@ -18,6 +18,7 @@
 
   <modules>
     <module>account</module>
+    <module>fast-gateway</module>
     <module>fraud</module>
   </modules>
 

@@ -1,0 +1,24 @@
+server:
+  port: 8382
+
+spring:
+  application:
+    name: fast-gateway
+  jackson:
+    datatype:
+      enum:
+        # Sayıyı enum sırası sayma: "mode": 1 geçersizdir.
+        fail-on-numbers-for-enums: true
+  datasource:
+    # Compose ve canlı ortam SPRING_DATASOURCE_* değişkenleriyle ezer.
+    url: jdbc:postgresql://localhost:15382/fastgateway
+    username: fastgateway
+    password: fastgateway
+    hikari:
+      # Çağıranın 5 sn'lik cevap süresinden kısa: veritabanı yoksa zamanında 503 dönebilelim.
+      connection-timeout: 1000
+
+management:
+  endpoint:
+    health:
+      show-components: always
