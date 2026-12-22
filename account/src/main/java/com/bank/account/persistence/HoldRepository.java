@@ -7,6 +7,7 @@ import com.bank.account.domain.HoldState;
 import com.bank.account.domain.Iban;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -38,6 +39,37 @@ public class HoldRepository {
         == 1;
   }
 
+  /**
+   * Bloke gelmeden ulaşan release'in kaydı (mezar taşı). Aynı havalenin commit edilmemiş blokesi
+   * varsa onun transaction'ı bitene kadar burada bekler.
+   */
+  public boolean insertReleasedIfAbsent(UUID transferId) {
+    return jdbc.sql(
+                """
+                INSERT INTO hold (transfer_id, state)
+                VALUES (:transferId, 'RELEASED')
+                ON CONFLICT (transfer_id) DO NOTHING
+                """)
+            .param("transferId", transferId)
+            .update()
+        == 1;
+  }
+
+  public void capture(UUID transferId) {
+    changeState(transferId, HoldState.CAPTURED);
+  }
+
+  public void release(UUID transferId) {
+    changeState(transferId, HoldState.RELEASED);
+  }
+
+  private void changeState(UUID transferId, HoldState state) {
+    jdbc.sql("UPDATE hold SET state = :state WHERE transfer_id = :transferId")
+        .param("transferId", transferId)
+        .param("state", state.name())
+        .update();
+  }
+
   public void reject(UUID transferId, HoldRejection rejection) {
     jdbc.sql(
             """
@@ -60,6 +92,20 @@ public class HoldRepository {
         .param("transferId", transferId)
         .query(HoldRepository::toHold)
         .single();
+  }
+
+  /** Kaydı transaction sonuna kadar kilitler; durumu değiştirecek olan önce bunu çağırır. */
+  public Optional<Hold> findForUpdate(UUID transferId) {
+    return jdbc.sql(
+            """
+            SELECT transfer_id, iban, amount, state, rejection_code
+            FROM hold
+            WHERE transfer_id = :transferId
+            FOR UPDATE
+            """)
+        .param("transferId", transferId)
+        .query(HoldRepository::toHold)
+        .optional();
   }
 
   private static Hold toHold(ResultSet row, int number) throws SQLException {
