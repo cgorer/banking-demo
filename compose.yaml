@@ -1,0 +1,191 @@
+# Yerel ortam: beş servis, beş veritabanı ve Temporal.
+# Kimlik doğrulama yoktur; portlar bu yüzden yalnızca bu makineden erişilebilir (127.0.0.1).
+# Parolalar yalnızca yerel ortam içindir.
+name: banking
+
+x-postgres: &postgres
+  image: postgres:18-alpine
+
+x-healthy: &healthy
+  interval: 2s
+  timeout: 3s
+  retries: 30
+
+services:
+  account:
+    build:
+      context: .
+      args:
+        SERVICE: account
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://account-db:5432/account
+    ports:
+      - "127.0.0.1:8182:8182"
+    depends_on:
+      account-db:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthy
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8182/actuator/health"]
+
+  fraud:
+    build:
+      context: .
+      args:
+        SERVICE: fraud
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://fraud-db:5432/fraud
+    ports:
+      - "127.0.0.1:8282:8282"
+    depends_on:
+      fraud-db:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthy
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8282/actuator/health"]
+
+  fast-gateway:
+    build:
+      context: .
+      args:
+        SERVICE: fast-gateway
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://fast-gateway-db:5432/fastgateway
+    ports:
+      - "127.0.0.1:8382:8382"
+    depends_on:
+      fast-gateway-db:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthy
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8382/actuator/health"]
+
+  notification:
+    build:
+      context: .
+      args:
+        SERVICE: notification
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://notification-db:5432/notification
+    ports:
+      - "127.0.0.1:8482:8482"
+    depends_on:
+      notification-db:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthy
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8482/actuator/health"]
+
+  transfer:
+    build:
+      context: .
+      args:
+        SERVICE: transfer
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://transfer-db:5432/transfer
+      SPRING_TEMPORAL_CONNECTION_TARGET: temporal:7233
+      PARTICIPANTS_ACCOUNT_BASEURL: http://account:8182
+      PARTICIPANTS_FRAUD_BASEURL: http://fraud:8282
+      PARTICIPANTS_FASTGATEWAY_BASEURL: http://fast-gateway:8382
+      PARTICIPANTS_NOTIFICATION_BASEURL: http://notification:8482
+    ports:
+      - "127.0.0.1:8082:8082"
+    depends_on:
+      transfer-db:
+        condition: service_healthy
+      temporal:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthy
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8082/actuator/health"]
+
+  # Geliştirme sunucusu; canlı ortam için uygun değildir. Arayüz: http://localhost:8233
+  temporal:
+    image: temporalio/temporal:1.11.0
+    command: server start-dev --ip 0.0.0.0 --db-filename /home/temporal/temporal.db
+    ports:
+      - "127.0.0.1:7233:7233"
+      - "127.0.0.1:8233:8233"
+    volumes:
+      - temporal-data:/home/temporal
+    healthcheck:
+      <<: *healthy
+      test: ["CMD", "temporal", "operator", "cluster", "health"]
+
+  account-db:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: account
+      POSTGRES_USER: account
+      POSTGRES_PASSWORD: account
+    ports:
+      - "127.0.0.1:15182:5432"
+    volumes:
+      - account-data:/var/lib/postgresql
+    healthcheck:
+      <<: *healthy
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=account"]
+
+  fraud-db:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: fraud
+      POSTGRES_USER: fraud
+      POSTGRES_PASSWORD: fraud
+    ports:
+      - "127.0.0.1:15282:5432"
+    volumes:
+      - fraud-data:/var/lib/postgresql
+    healthcheck:
+      <<: *healthy
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=fraud"]
+
+  fast-gateway-db:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: fastgateway
+      POSTGRES_USER: fastgateway
+      POSTGRES_PASSWORD: fastgateway
+    ports:
+      - "127.0.0.1:15382:5432"
+    volumes:
+      - fast-gateway-data:/var/lib/postgresql
+    healthcheck:
+      <<: *healthy
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=fastgateway"]
+
+  notification-db:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: notification
+      POSTGRES_USER: notification
+      POSTGRES_PASSWORD: notification
+    ports:
+      - "127.0.0.1:15482:5432"
+    volumes:
+      - notification-data:/var/lib/postgresql
+    healthcheck:
+      <<: *healthy
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=notification"]
+
+  transfer-db:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: transfer
+      POSTGRES_USER: transfer
+      POSTGRES_PASSWORD: transfer
+    ports:
+      - "127.0.0.1:15082:5432"
+    volumes:
+      - transfer-data:/var/lib/postgresql
+    healthcheck:
+      <<: *healthy
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=transfer"]
+
+volumes:
+  temporal-data:
+  account-data:
+  fraud-data:
+  fast-gateway-data:
+  notification-data:
+  transfer-data:
