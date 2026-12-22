@@ -18,6 +18,7 @@
 
   <modules>
     <module>fraud</module>
+    <module>notification</module>
   </modules>
 
   <properties>

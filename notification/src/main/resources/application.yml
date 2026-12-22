@@ -1,0 +1,24 @@
+server:
+  port: 8482
+
+spring:
+  application:
+    name: notification
+  jackson:
+    datatype:
+      enum:
+        # Sayıyı enum sırası sayma: "outcome": 0 geçersizdir.
+        fail-on-numbers-for-enums: true
+  datasource:
+    # Compose ve canlı ortam SPRING_DATASOURCE_* değişkenleriyle ezer.
+    url: jdbc:postgresql://localhost:15482/notification
+    username: notification
+    password: notification
+    hikari:
+      # Çağıranın 2 sn'lik cevap süresinden kısa: veritabanı yoksa zamanında 503 dönebilelim.
+      connection-timeout: 1000
+
+management:
+  endpoint:
+    health:
+      show-components: always
