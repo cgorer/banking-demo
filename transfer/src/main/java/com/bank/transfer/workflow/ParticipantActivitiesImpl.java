@@ -60,6 +60,11 @@ class ParticipantActivitiesImpl implements ParticipantActivities, PaymentActivit
   }
 
   @Override
+  public StepResult releaseHold(UUID transferId) {
+    return toResult(account.release(transferId));
+  }
+
+  @Override
   public StepResult notifyCustomer(UUID transferId) {
     return toResult(notification.send(get(transferId)));
   }
@@ -70,8 +75,8 @@ class ParticipantActivitiesImpl implements ParticipantActivities, PaymentActivit
 
   private static StepResult toResult(CallOutcome outcome) {
     return switch (outcome) {
-      case Success() -> new StepResult(null);
-      case Rejected(var code) -> new StepResult(code);
+      case Success() -> StepResult.success();
+      case Rejected(var status, var code) -> new StepResult(status, code);
       case NotProcessed(var reason) -> throw ApplicationFailure.newFailure(reason, "NOT_PROCESSED");
       case Unknown(var reason) -> throw ApplicationFailure.newFailure(reason, "UNKNOWN");
     };

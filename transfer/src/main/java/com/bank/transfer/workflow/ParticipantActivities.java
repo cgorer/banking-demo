@@ -13,5 +13,8 @@ public interface ParticipantActivities {
 
   StepResult captureHold(UUID transferId);
 
+  /** Blokeyi kaldırır; tek telafi budur. */
+  StepResult releaseHold(UUID transferId);
+
   StepResult notifyCustomer(UUID transferId);
 }

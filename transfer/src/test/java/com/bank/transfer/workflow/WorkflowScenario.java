@@ -1,0 +1,71 @@
+package com.bank.transfer.workflow;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import com.bank.transfer.InfrastructureTestConfiguration;
+import com.bank.transfer.TransferClient;
+import io.temporal.api.enums.v1.WorkflowExecutionStatus;
+import io.temporal.client.WorkflowClient;
+import java.time.Duration;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+/**
+ * Gerçek Temporal ve PostgreSQL, sahte katılımcılar. Bu sınıftan türeyen testler tek uygulamayı ve
+ * tek katılımcı sunucusunu paylaşır; sunucu bu yüzden test sınıfının sonunda kapatılmaz.
+ */
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+@Import(InfrastructureTestConfiguration.class)
+abstract class WorkflowScenario {
+
+  static final FakeParticipants PARTICIPANTS = new FakeParticipants();
+
+  private static final String SENDER = "TR060006200000000000001001";
+  private static final String RECEIVER = "TR540006400000000000002001";
+  private static final String AMOUNT = "123.45";
+
+  @LocalServerPort int port;
+  @Autowired WorkflowClient temporal;
+
+  TransferClient transfers;
+
+  @DynamicPropertySource
+  static void participants(DynamicPropertyRegistry registry) {
+    PARTICIPANTS.register(registry);
+  }
+
+  @BeforeEach
+  void setUp() {
+    PARTICIPANTS.reset();
+    transfers = new TransferClient(port);
+  }
+
+  UUID startTransfer() {
+    var response = transfers.create(UUID.randomUUID().toString(), SENDER, RECEIVER, AMOUNT);
+    assertThat(response.status()).isEqualTo(202);
+    return UUID.fromString(response.json("/transferId"));
+  }
+
+  void awaitWorkflow(UUID transferId, WorkflowExecutionStatus status) {
+    var workflow = temporal.newUntypedWorkflowStub("transfer-" + transferId);
+    await()
+        .atMost(Duration.ofSeconds(10))
+        .pollInterval(Duration.ofMillis(50))
+        .untilAsserted(() -> assertThat(workflow.describe().getStatus()).isEqualTo(status));
+  }
+
+  /** Temporal arayüzünü açan herkes geçmişi görür (AC-41). */
+  void assertHistoryHasNoCustomerData(UUID transferId) {
+    var history = temporal.fetchHistory("transfer-" + transferId).getEvents().toString();
+
+    assertThat(history).contains(transferId.toString()).doesNotContain(SENDER, RECEIVER, AMOUNT);
+  }
+}

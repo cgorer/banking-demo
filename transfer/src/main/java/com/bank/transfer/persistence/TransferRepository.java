@@ -83,6 +83,22 @@ public class TransferRepository {
     update("status = 'COMPLETED'", id);
   }
 
+  public void reject(UUID id, FailureCode failureCode) {
+    finishUnsuccessfully(id, TransferStatus.REJECTED, failureCode);
+  }
+
+  public void fail(UUID id, FailureCode failureCode) {
+    finishUnsuccessfully(id, TransferStatus.FAILED, failureCode);
+  }
+
+  private void finishUnsuccessfully(UUID id, TransferStatus status, FailureCode failureCode) {
+    jdbc.sql("UPDATE transfer SET status = :status, failure_code = :failureCode WHERE id = :id")
+        .param("id", id)
+        .param("status", status.name())
+        .param("failureCode", failureCode.name())
+        .update();
+  }
+
   public void markNotified(UUID id) {
     update("notification_status = 'SENT'", id);
   }

@@ -94,7 +94,7 @@ class ParticipantClientIT {
     op.assertSentRequest("{\"receiverIban\":\"TR540006400000000000002001\",\"amount\":\"100.00\"}");
 
     op.rejects(422, "FRAUD_LIMIT_EXCEEDED");
-    assertThat(fraud.check(id, ORDER)).isEqualTo(new Rejected("FRAUD_LIMIT_EXCEEDED"));
+    assertThat(fraud.check(id, ORDER)).isEqualTo(new Rejected(422, "FRAUD_LIMIT_EXCEEDED"));
   }
 
   @Test
@@ -106,9 +106,9 @@ class ParticipantClientIT {
     op.assertSentRequest("{\"iban\":\"TR060006200000000000001001\",\"amount\":\"100.00\"}");
 
     op.rejects(422, "INSUFFICIENT_FUNDS");
-    assertThat(account.hold(id, ORDER)).isEqualTo(new Rejected("INSUFFICIENT_FUNDS"));
+    assertThat(account.hold(id, ORDER)).isEqualTo(new Rejected(422, "INSUFFICIENT_FUNDS"));
     op.rejects(409, "HOLD_ALREADY_RELEASED");
-    assertThat(account.hold(id, ORDER)).isEqualTo(new Rejected("HOLD_ALREADY_RELEASED"));
+    assertThat(account.hold(id, ORDER)).isEqualTo(new Rejected(409, "HOLD_ALREADY_RELEASED"));
   }
 
   @Test
@@ -120,7 +120,7 @@ class ParticipantClientIT {
     op.assertSentRequest("");
 
     op.rejects(409, "HOLD_ALREADY_RELEASED");
-    assertThat(account.capture(id)).isEqualTo(new Rejected("HOLD_ALREADY_RELEASED"));
+    assertThat(account.capture(id)).isEqualTo(new Rejected(409, "HOLD_ALREADY_RELEASED"));
   }
 
   @ParameterizedTest
@@ -133,7 +133,7 @@ class ParticipantClientIT {
     op.assertSentRequest("");
 
     op.rejects(409, "HOLD_ALREADY_CAPTURED");
-    assertThat(account.release(id)).isEqualTo(new Rejected("HOLD_ALREADY_CAPTURED"));
+    assertThat(account.release(id)).isEqualTo(new Rejected(409, "HOLD_ALREADY_CAPTURED"));
   }
 
   @Test
@@ -147,7 +147,7 @@ class ParticipantClientIT {
             + "\"receiverIban\":\"TR540006400000000000002001\",\"amount\":\"100.00\"}");
 
     op.rejects(422, "RECEIVER_ACCOUNT_CLOSED");
-    assertThat(fast.send(id, ORDER)).isEqualTo(new Rejected("RECEIVER_ACCOUNT_CLOSED"));
+    assertThat(fast.send(id, ORDER)).isEqualTo(new Rejected(422, "RECEIVER_ACCOUNT_CLOSED"));
     op.rejects(503, "TEMPORARILY_UNAVAILABLE");
     assertThat(fast.send(id, ORDER)).isInstanceOf(NotProcessed.class);
   }
@@ -313,10 +313,10 @@ class ParticipantClientIT {
   @Test
   void rejectionWithoutAReadableCodeKeepsTheStatus() {
     participantAnswers(aResponse().withStatus(404).withBody("<html>Not Found</html>"));
-    assertThat(fast.send(id, ORDER)).isEqualTo(new Rejected("HTTP_404"));
+    assertThat(fast.send(id, ORDER)).isEqualTo(new Rejected(404, "HTTP_404"));
 
     participantAnswers(json(422, "{\"code\":\"RECEIVER_ACCOUNT_CLOSED\"}"));
-    assertThat(fast.send(id, ORDER)).isEqualTo(new Rejected("HTTP_422"));
+    assertThat(fast.send(id, ORDER)).isEqualTo(new Rejected(422, "HTTP_422"));
   }
 
   // --- Gizli tekrar yok (SPEC 4.4) ---
