@@ -29,7 +29,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 /** Workflow çalıştırılmaz; havale kaydı ve başlatılması sınanır. */
 @SpringBootTest(
     webEnvironment = WebEnvironment.RANDOM_PORT,
-    properties = "spring.temporal.start-workers=false")
+    properties = "transfer.worker-enabled=false")
 @Import(InfrastructureTestConfiguration.class)
 class TransferApiIT {
 

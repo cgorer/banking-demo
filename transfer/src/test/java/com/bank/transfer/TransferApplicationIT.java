@@ -10,7 +10,7 @@ import org.springframework.context.annotation.Import;
 
 @SpringBootTest(
     webEnvironment = WebEnvironment.RANDOM_PORT,
-    properties = "spring.temporal.start-workers=false")
+    properties = "transfer.worker-enabled=false")
 @Import(InfrastructureTestConfiguration.class)
 class TransferApplicationIT {
 

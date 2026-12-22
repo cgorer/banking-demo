@@ -10,6 +10,7 @@ import com.bank.transfer.domain.TransferOrder;
 import com.bank.transfer.domain.TransferStatus;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -64,6 +65,14 @@ public class TransferRepository {
         .param("id", id)
         .query(TransferRepository::toTransfer)
         .optional();
+  }
+
+  /** En eski önce; kalanlar sonraki aramada gelir. */
+  public List<UUID> findUnstarted() {
+    return jdbc.sql(
+            "SELECT id FROM transfer WHERE NOT workflow_started ORDER BY created_at LIMIT 100")
+        .query(UUID.class)
+        .list();
   }
 
   public void markWorkflowStarted(UUID id) {
