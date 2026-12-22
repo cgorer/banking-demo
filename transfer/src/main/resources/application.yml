@@ -1,0 +1,16 @@
+server:
+  port: 8082
+
+spring:
+  application:
+    name: transfer
+  datasource:
+    # Compose ve canlı ortam SPRING_DATASOURCE_* değişkenleriyle ezer.
+    url: jdbc:postgresql://localhost:15082/transfer
+    username: transfer
+    password: transfer
+
+management:
+  endpoint:
+    health:
+      show-components: always
