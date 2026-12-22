@@ -45,11 +45,19 @@ paths:
       operationId: placeHold
       summary: Tutarı bloke et
       description: |
-        Karar saklanır: aynı `transferId` ve aynı içerikle gelen her çağrı ilk cevabı alır, ret
-        dahil. İş ikinci kez yapılmaz. Aynı `transferId` farklı içerikle gelirse
-        `409 IDEMPOTENCY_CONFLICT` döner ve kayıt değişmez.
+        Cevap blokenin güncel durumuna göre verilir; hiçbir durumda ikinci bloke oluşmaz:
 
-        Capture edilmiş bloke için de `200` döner; ikinci bloke oluşmaz.
+        | Kayıt | Cevap |
+        |---|---|
+        | Yok | Bloke konur: `200`, `state: HELD`. Konamazsa `422`, ret saklanır |
+        | `HELD` | `200`, `state: HELD` |
+        | `CAPTURED` | `200`, `state: CAPTURED` |
+        | `REJECTED` | İlk `422` aynen tekrarlanır |
+        | `RELEASED` | `409 HOLD_ALREADY_RELEASED` |
+
+        Aynı `transferId` farklı içerikle gelirse `409 IDEMPOTENCY_CONFLICT` döner ve kayıt değişmez.
+        `RELEASED` kaydında içerik karşılaştırılmaz, cevap her zaman `HOLD_ALREADY_RELEASED` olur:
+        release önce ulaştıysa kayıtta içerik yoktur.
       requestBody:
         required: true
         content:
@@ -129,6 +137,28 @@ paths:
           $ref: "#/components/responses/ReleaseConflict"
         "503":
           $ref: "#/components/responses/TemporarilyUnavailable"
+  /actuator/health:
+    get:
+      operationId: getHealth
+      summary: Servisin sağlık durumu
+      responses:
+        "200":
+          description: Servis sağlıklı
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: UP
+        "503":
+          description: |
+            Servis ya da veritabanı sağlıksız. Bu cevap `TEMPORARILY_UNAVAILABLE` hata gövdesi taşımaz.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: DOWN
 components:
   parameters:
     TransferId:
@@ -161,7 +191,7 @@ components:
                 code: INVALID_REQUEST
     HoldConflict:
       description: |
-        `HOLD_ALREADY_RELEASED`: release bu çağrıdan önce ulaştı, para bloke edilmez.
+        `HOLD_ALREADY_RELEASED`: bu havalenin blokesi serbest bırakılmış, para bloke edilmez.
         `IDEMPOTENCY_CONFLICT`: bu `transferId` farklı içerikle kullanıldı.
       content:
         application/problem+json:
@@ -339,6 +369,13 @@ components:
       description: Sıfır ya da daha büyük TRY tutarı, tam iki ondalıkla.
       pattern: "^(0|[1-9][0-9]{0,16})\\.[0-9]{2}$"
       examples: ["1000.00"]
+    Health:
+      type: object
+      description: Biçimi Spring Boot Actuator belirler; yalnızca `status` alanına güvenilir.
+      required: [status]
+      properties:
+        status:
+          type: string
     Problem:
       type: object
       description: RFC 9457 hata gövdesi. Karar yalnızca `code` alanına göre verilir.

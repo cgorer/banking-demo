@@ -95,6 +95,28 @@ paths:
           description: Ayarlandı
         "400":
           $ref: "#/components/responses/InvalidRequest"
+  /actuator/health:
+    get:
+      operationId: getHealth
+      summary: Servisin sağlık durumu
+      responses:
+        "200":
+          description: Servis sağlıklı
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: UP
+        "503":
+          description: |
+            Servis ya da veritabanı sağlıksız. Bu cevap `TEMPORARILY_UNAVAILABLE` hata gövdesi taşımaz.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: DOWN
 components:
   parameters:
     TransferId:
@@ -254,6 +276,13 @@ components:
       description: Sıfırdan büyük TRY tutarı, tam iki ondalıkla.
       pattern: "^(?!0\\.00$)(0|[1-9][0-9]{0,16})\\.[0-9]{2}$"
       examples: ["1250.00"]
+    Health:
+      type: object
+      description: Biçimi Spring Boot Actuator belirler; yalnızca `status` alanına güvenilir.
+      required: [status]
+      properties:
+        status:
+          type: string
     Problem:
       type: object
       description: RFC 9457 hata gövdesi. Karar yalnızca `code` alanına göre verilir.

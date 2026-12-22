@@ -201,7 +201,7 @@ Eş zamanlı iki istekte de tek saga oluşur; bunu veritabanındaki unique kıs�
 
 ### 5.2 Katılımcı aynı çağrıyı iki kez alırsa
 
-- İlk çağrıda verilen karar saklanır, sonraki çağrılara **aynı cevap** döner. İş ikinci kez yapılmaz.
+- İlk çağrıda verilen karar saklanır, sonraki çağrılara **aynı cevap** döner. İş ikinci kez yapılmaz. Tek istisna blokedir: capture ya da release araya girdiyse bloke isteği güncel duruma göre cevaplanır (5.3).
 - **Ret kararı da saklanır.** Saklanmasaydı şu olabilirdi: ilk FAST isteği yolda gecikir, ikincisi reddedilir, bloke kalkar, sonra ilk istek ulaşıp kabul edilir. Para gider ama hesaptan düşmez. Aynı risk yetersiz bakiye reddi için de geçerlidir: gecikmiş istek sahipsiz bir bloke bırakır.
 - Aynı `transferId` farklı içerikle gelirse `409 IDEMPOTENCY_CONFLICT` döner ve mevcut kayıt değişmez.
 - `503` karar değildir, saklanmaz.
@@ -220,6 +220,8 @@ Bloke isteği timeout olup yolda gecikebilir ve release ondan önce varabilir. `
 | `REJECTED` | Aynı `422` | `409` | `200`, etkisiz |
 | `CAPTURED` | `200`, etkisiz | `200`, etkisiz | `409` |
 | `RELEASED` | `409` | `409` | `200`, etkisiz |
+
+`RELEASED` kaydına gelen bloke isteğinde içerik karşılaştırılmaz; cevap her zaman `409 HOLD_ALREADY_RELEASED` olur, çünkü mezar taşında karşılaştırılacak içerik yoktur.
 
 Bakiye değişikliği ile bloke durumu aynı veritabanı transaction'ında, satır kilidiyle yazılır.
 
