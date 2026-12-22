@@ -22,6 +22,6 @@ class BehaviorController {
   @PutMapping("/simulator/behaviors/{receiverIban}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   void setBehavior(@PathVariable Iban receiverIban, @RequestBody BehaviorRequest request) {
-    behaviors.save(receiverIban, request.mode());
+    behaviors.save(receiverIban, request.mode(), request.times());
   }
 }

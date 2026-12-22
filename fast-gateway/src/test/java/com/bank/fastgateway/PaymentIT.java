@@ -2,6 +2,9 @@ package com.bank.fastgateway;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
@@ -9,6 +12,7 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -193,7 +197,6 @@ class PaymentIT {
     assertThat(response.json("/code")).isEqualTo("INVALID_REQUEST");
   }
 
-  // Son üç satır sözleşmede geçerli ama henüz desteklenmiyor; #7 bunları uygulayınca taşınacak.
   @ParameterizedTest
   @ValueSource(
       strings = {
@@ -201,14 +204,81 @@ class PaymentIT {
         "{\"mode\":\"NOPE\"}",
         "{\"mode\":1}",
         "{\"mode\":\"REJECT\",\"times\":0}",
-        "{\"mode\":\"REJECT\",\"times\":1}",
-        "{\"mode\":\"ACCEPT_NO_RESPONSE\"}",
-        "{\"mode\":\"DROP_NO_RESPONSE\"}"
+        "{\"mode\":\"REJECT\",\"times\":-1}",
+        "{\"mode\":\"REJECT\",\"times\":1.5}",
+        "{\"mode\":\"REJECT\",\"times\":\"x\"}"
       })
-  void invalidOrUnsupportedBehaviorIsRejectedAndNotApplied(String body) {
+  void invalidBehaviorIsRejectedAndNotApplied(String body) {
     assertThat(fastGateway.setBehavior(RECEIVER, body).status()).isEqualTo(400);
 
     assertThat(fastGateway.pay(transferId, RECEIVER, "100.00").status()).isEqualTo(200);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"REJECT,422", "UNAVAILABLE,503"})
+  void modeReturnsToAcceptAfterTheGivenNumberOfPayments(String mode, int status) {
+    fastGateway.setMode(RECEIVER, mode, 2);
+
+    assertThat(payNew().status()).isEqualTo(status);
+    assertThat(payNew().status()).isEqualTo(status);
+    assertThat(payNew().status()).isEqualTo(200);
+  }
+
+  @Test
+  void repeatedAndConflictingPaymentsDoNotUseUpTheMode() {
+    fastGateway.pay(transferId, RECEIVER, "100.00");
+    fastGateway.setMode(RECEIVER, "REJECT", 1);
+
+    assertThat(fastGateway.pay(transferId, RECEIVER, "100.00").status()).isEqualTo(200);
+    assertThat(fastGateway.pay(transferId, RECEIVER, "100.01").status()).isEqualTo(409);
+
+    assertThat(payNew().status()).isEqualTo(422);
+  }
+
+  @Test
+  void settingTheModeAgainRestartsTheCount() {
+    fastGateway.setMode(RECEIVER, "REJECT", 1);
+    payNew();
+    fastGateway.setMode(RECEIVER, "REJECT", 1);
+
+    assertThat(payNew().status()).isEqualTo(422);
+    assertThat(payNew().status()).isEqualTo(200);
+  }
+
+  @Test
+  void concurrentPaymentsUseTheModeExactlyTheGivenNumberOfTimes() throws Exception {
+    fastGateway.setMode(RECEIVER, "REJECT", 7);
+
+    var statuses = concurrently(20, this::payNew);
+
+    assertThat(statuses).filteredOn(status -> status == 422).hasSize(7);
+    assertThat(statuses).filteredOn(status -> status == 200).hasSize(13);
+  }
+
+  @Test
+  void concurrentCopiesOfOnePaymentUseTheModeOnce() throws Exception {
+    fastGateway.setMode(RECEIVER, "REJECT", 2);
+
+    var statuses = concurrently(20, () -> fastGateway.pay(transferId, RECEIVER, "100.00"));
+
+    assertThat(statuses).containsOnly(422);
+    assertThat(payNew().status()).isEqualTo(422);
+    assertThat(payNew().status()).isEqualTo(200);
+  }
+
+  private FastGatewayClient.Response payNew() {
+    return fastGateway.pay(UUID.randomUUID(), RECEIVER, "100.00");
+  }
+
+  private static List<Integer> concurrently(int count, Callable<FastGatewayClient.Response> call)
+      throws Exception {
+    var statuses = new ArrayList<Integer>();
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      for (var result : executor.invokeAll(Collections.nCopies(count, call))) {
+        statuses.add(result.get().status());
+      }
+    }
+    return statuses;
   }
 
   private static String body(String sender, String receiver, String amount) {

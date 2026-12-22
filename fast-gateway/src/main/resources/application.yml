@@ -1,10 +1,15 @@
 server:
   port: 8382
+  # Cevap verilmeyen istekler kapanışı bekletmesin.
+  shutdown: immediate
 
 spring:
   application:
     name: fast-gateway
   jackson:
+    deserialization:
+      # "times": 1.5 sessizce 1 olmasın.
+      accept-float-as-int: false
     datatype:
       enum:
         # Sayıyı enum sırası sayma: "mode": 1 geçersizdir.
@@ -17,6 +22,10 @@ spring:
     hikari:
       # Çağıranın 5 sn'lik cevap süresinden kısa: veritabanı yoksa zamanında 503 dönebilelim.
       connection-timeout: 1000
+
+simulator:
+  # Cevap vermeyen modlarda isteğin bekletildiği süre; çağıranın 5 sn'lik cevap süresinden uzun.
+  no-response-hold: 30s
 
 management:
   endpoint:

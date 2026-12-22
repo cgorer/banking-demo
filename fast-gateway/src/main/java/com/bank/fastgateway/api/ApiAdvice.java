@@ -2,6 +2,7 @@ package com.bank.fastgateway.api;
 
 import com.bank.fastgateway.domain.IdempotencyConflictException;
 import com.bank.fastgateway.domain.SimulatedOutageException;
+import java.sql.SQLException;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,6 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.InitBinder;
@@ -39,6 +41,16 @@ class ApiAdvice extends ResponseEntityExceptionHandler {
    */
   @ExceptionHandler
   ResponseEntity<Object> handle(CannotGetJdbcConnectionException e) {
+    log.warn("Veritabanına bağlanılamadı", e);
+    return temporarilyUnavailable();
+  }
+
+  /** Transaction içinde bağlantı, ilk sorgudan önce transaction açılırken alınır. */
+  @ExceptionHandler
+  ResponseEntity<Object> handle(CannotCreateTransactionException e) {
+    if (!e.contains(SQLException.class)) {
+      throw e;
+    }
     log.warn("Veritabanına bağlanılamadı", e);
     return temporarilyUnavailable();
   }

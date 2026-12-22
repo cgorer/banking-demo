@@ -1,8 +1,12 @@
 package com.bank.fastgateway.domain;
 
-/** Desteklenen simülatör davranışları. Cevap vermeyen modlar henüz yok. */
+/** Simülatörün bir ödemeye vereceği tepki. */
 public enum BehaviorMode {
   ACCEPT,
   REJECT,
-  UNAVAILABLE
+  UNAVAILABLE,
+  /** Kabul eder, kaydeder, cevap vermez. */
+  ACCEPT_NO_RESPONSE,
+  /** Kaydetmez, cevap vermez. */
+  DROP_NO_RESPONSE
 }

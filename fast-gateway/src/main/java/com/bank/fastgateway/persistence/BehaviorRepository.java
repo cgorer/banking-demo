@@ -14,20 +14,37 @@ public class BehaviorRepository {
     this.jdbc = jdbc;
   }
 
-  public void save(Iban receiverIban, BehaviorMode mode) {
+  /**
+   * Önceki ayarın ve sayacının yerine geçer.
+   *
+   * @param times davranışın uygulanacağı yeni ödeme sayısı; {@code null} ise süresiz
+   */
+  public void save(Iban receiverIban, BehaviorMode mode, Integer times) {
     jdbc.sql(
             """
-            INSERT INTO behavior (receiver_iban, mode)
-            VALUES (:receiverIban, :mode)
-            ON CONFLICT (receiver_iban) DO UPDATE SET mode = excluded.mode
+            INSERT INTO behavior (receiver_iban, mode, remaining)
+            VALUES (:receiverIban, :mode, :times)
+            ON CONFLICT (receiver_iban) DO UPDATE
+            SET mode = excluded.mode, remaining = excluded.remaining
             """)
         .param("receiverIban", receiverIban.value())
         .param("mode", mode.name())
+        .param("times", times)
         .update();
   }
 
-  public BehaviorMode modeFor(Iban receiverIban) {
-    return jdbc.sql("SELECT mode FROM behavior WHERE receiver_iban = :receiverIban")
+  /**
+   * Geçerli davranışı verir ve sayacından bir kullanım düşer. Eş zamanlı çağrılar satır kilidinde
+   * sıraya girer; sayaç dolunca {@code ACCEPT} döner.
+   */
+  public BehaviorMode use(Iban receiverIban) {
+    return jdbc.sql(
+            """
+            UPDATE behavior
+            SET remaining = remaining - 1
+            WHERE receiver_iban = :receiverIban AND (remaining IS NULL OR remaining > 0)
+            RETURNING mode
+            """)
         .param("receiverIban", receiverIban.value())
         .query((row, number) -> BehaviorMode.valueOf(row.getString("mode")))
         .optional()
