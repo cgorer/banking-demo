@@ -1,0 +1,417 @@
+openapi: 3.1.0
+info:
+  title: Account API
+  version: 1.0.0
+  description: |
+    Hesap bakiyesi ve bloke işlemleri. Kullanılabilir bakiye = `balance - held`.
+
+    Blokenin süresi kendiliğinden dolmaz.
+
+    `TEMPORARILY_UNAVAILABLE` kodlu `503` dışındaki her 5xx cevabının sonucu belirsizdir: iş
+    yapılmış da olabilir, yapılmamış da.
+servers:
+  - url: http://localhost:8182
+# V1'de kimlik doğrulama yoktur (SPEC 16).
+security: []
+paths:
+  /accounts/{iban}:
+    parameters:
+      - $ref: "#/components/parameters/Iban"
+    get:
+      operationId: getAccount
+      summary: Hesap bakiyesini getir
+      responses:
+        "200":
+          description: Hesap
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+              example:
+                iban: TR060006200000000000001001
+                balance: "1000.00"
+                held: "100.00"
+                available: "900.00"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          $ref: "#/components/responses/AccountNotFound"
+        "503":
+          $ref: "#/components/responses/TemporarilyUnavailable"
+  /holds/{transferId}:
+    parameters:
+      - $ref: "#/components/parameters/TransferId"
+    put:
+      operationId: placeHold
+      summary: Tutarı bloke et
+      description: |
+        Karar saklanır: aynı `transferId` ve aynı içerikle gelen her çağrı ilk cevabı alır, ret
+        dahil. İş ikinci kez yapılmaz. Aynı `transferId` farklı içerikle gelirse
+        `409 IDEMPOTENCY_CONFLICT` döner ve kayıt değişmez.
+
+        Capture edilmiş bloke için de `200` döner; ikinci bloke oluşmaz.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HoldRequest"
+            example:
+              iban: TR060006200000000000001001
+              amount: "100.00"
+      responses:
+        "200":
+          description: Tutar bloke edildi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlacedHold"
+              example:
+                transferId: 7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34
+                state: HELD
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "409":
+          $ref: "#/components/responses/HoldConflict"
+        "422":
+          $ref: "#/components/responses/HoldRejected"
+        "503":
+          $ref: "#/components/responses/TemporarilyUnavailable"
+  /holds/{transferId}/capture:
+    parameters:
+      - $ref: "#/components/parameters/TransferId"
+    post:
+      operationId: captureHold
+      summary: Blokeyi kesinleştir, parayı hesaptan düş
+      description: |
+        Tekrarı etkisizdir: para bir kez düşer.
+      responses:
+        "200":
+          description: Para hesaptan düştü
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapturedHold"
+              example:
+                transferId: 7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34
+                state: CAPTURED
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          $ref: "#/components/responses/HoldNotFound"
+        "409":
+          $ref: "#/components/responses/CaptureConflict"
+        "503":
+          $ref: "#/components/responses/TemporarilyUnavailable"
+  /holds/{transferId}/release:
+    parameters:
+      - $ref: "#/components/parameters/TransferId"
+    post:
+      operationId: releaseHold
+      summary: Blokeyi serbest bırak (telafi)
+      description: |
+        Tekrarı etkisizdir. Bloke kaydı yoksa da `200` döner ve `RELEASED` kaydı yazılır; böylece
+        sonradan ulaşan gecikmiş bloke isteği para bloke edemez. Reddedilmiş blokede kayıt
+        `REJECTED` kalır.
+      responses:
+        "200":
+          description: Bu havale için bloke yok
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReleasedHold"
+              example:
+                transferId: 7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34
+                state: RELEASED
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "409":
+          $ref: "#/components/responses/ReleaseConflict"
+        "503":
+          $ref: "#/components/responses/TemporarilyUnavailable"
+components:
+  parameters:
+    TransferId:
+      name: transferId
+      in: path
+      required: true
+      description: Havalenin kimliği. Aynı zamanda idempotency anahtarıdır.
+      schema:
+        $ref: "#/components/schemas/TransferId"
+    Iban:
+      name: iban
+      in: path
+      required: true
+      description: Hesabın IBAN'ı.
+      schema:
+        $ref: "#/components/schemas/Iban"
+  responses:
+    InvalidRequest:
+      description: |
+        İstek sözleşmeye uymuyor. Hiçbir şey kaydedilmez.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/InvalidRequestProblem"
+          examples:
+            INVALID_REQUEST:
+              value:
+                title: Geçersiz istek
+                status: 400
+                code: INVALID_REQUEST
+    HoldConflict:
+      description: |
+        `HOLD_ALREADY_RELEASED`: release bu çağrıdan önce ulaştı, para bloke edilmez.
+        `IDEMPOTENCY_CONFLICT`: bu `transferId` farklı içerikle kullanıldı.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/HoldConflictProblem"
+          examples:
+            HOLD_ALREADY_RELEASED:
+              value:
+                title: Bloke konamadı
+                status: 409
+                code: HOLD_ALREADY_RELEASED
+            IDEMPOTENCY_CONFLICT:
+              value:
+                title: Bloke konamadı
+                status: 409
+                code: IDEMPOTENCY_CONFLICT
+    HoldRejected:
+      description: |
+        Bloke konmadı. Ret saklanır: hesaba sonradan para gelse de aynı `transferId` aynı cevabı alır.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/HoldRejectedProblem"
+          examples:
+            INSUFFICIENT_FUNDS:
+              value:
+                title: Bloke reddedildi
+                status: 422
+                code: INSUFFICIENT_FUNDS
+            ACCOUNT_NOT_FOUND:
+              value:
+                title: Bloke reddedildi
+                status: 422
+                code: ACCOUNT_NOT_FOUND
+    HoldNotFound:
+      description: |
+        Bu `transferId` için bloke kaydı yok.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/HoldNotFoundProblem"
+          examples:
+            HOLD_NOT_FOUND:
+              value:
+                title: Bloke bulunamadı
+                status: 404
+                code: HOLD_NOT_FOUND
+    CaptureConflict:
+      description: |
+        Bloke serbest bırakılmış ya da hiç konmamış; para düşülmez.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/CaptureConflictProblem"
+          examples:
+            HOLD_ALREADY_RELEASED:
+              value:
+                title: Bloke kesinleştirilemez
+                status: 409
+                code: HOLD_ALREADY_RELEASED
+            HOLD_REJECTED:
+              value:
+                title: Bloke kesinleştirilemez
+                status: 409
+                code: HOLD_REJECTED
+    ReleaseConflict:
+      description: |
+        Para hesaptan düşmüş, bloke serbest bırakılamaz.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ReleaseConflictProblem"
+          examples:
+            HOLD_ALREADY_CAPTURED:
+              value:
+                title: Bloke serbest bırakılamaz
+                status: 409
+                code: HOLD_ALREADY_CAPTURED
+    AccountNotFound:
+      description: |
+        Hesap yok.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/AccountNotFoundProblem"
+          examples:
+            ACCOUNT_NOT_FOUND:
+              value:
+                title: Hesap bulunamadı
+                status: 404
+                code: ACCOUNT_NOT_FOUND
+    TemporarilyUnavailable:
+      description: |
+        İstek **hiç işlenmedi** ve hiçbir kayıt bırakmadı; güvenle tekrar denenebilir. Servis bu kodu
+        ancak bunu garanti edebiliyorsa döner. Bu cevap bir karar değildir, saklanmaz.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/TemporarilyUnavailableProblem"
+          examples:
+            TEMPORARILY_UNAVAILABLE:
+              value:
+                title: Servis geçici olarak kullanılamıyor
+                status: 503
+                code: TEMPORARILY_UNAVAILABLE
+  schemas:
+    HoldRequest:
+      type: object
+      required: [iban, amount]
+      properties:
+        iban:
+          $ref: "#/components/schemas/Iban"
+        amount:
+          $ref: "#/components/schemas/Amount"
+    PlacedHold:
+      type: object
+      required: [transferId, state]
+      additionalProperties: false
+      properties:
+        transferId:
+          $ref: "#/components/schemas/TransferId"
+        state:
+          type: string
+          enum: [HELD, CAPTURED]
+    CapturedHold:
+      type: object
+      required: [transferId, state]
+      additionalProperties: false
+      properties:
+        transferId:
+          $ref: "#/components/schemas/TransferId"
+        state:
+          const: CAPTURED
+    ReleasedHold:
+      type: object
+      required: [transferId, state]
+      additionalProperties: false
+      properties:
+        transferId:
+          $ref: "#/components/schemas/TransferId"
+        state:
+          type: string
+          enum: [RELEASED, REJECTED]
+    Account:
+      type: object
+      required: [iban, balance, held, available]
+      additionalProperties: false
+      properties:
+        iban:
+          $ref: "#/components/schemas/Iban"
+        balance:
+          $ref: "#/components/schemas/Balance"
+        held:
+          $ref: "#/components/schemas/Balance"
+        available:
+          $ref: "#/components/schemas/Balance"
+    TransferId:
+      type: string
+      format: uuid
+      examples: ["7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34"]
+    Iban:
+      type: string
+      description: Türkiye IBAN'ı, 26 karakter. Mod-97 kontrolü desenle ifade edilemez; servis ayrıca yapar.
+      minLength: 26
+      maxLength: 26
+      pattern: "^TR[0-9]{8}[0-9A-Z]{16}$"
+      examples: ["TR060006200000000000001001"]
+    Amount:
+      type: string
+      description: Sıfırdan büyük TRY tutarı, tam iki ondalıkla.
+      pattern: "^(?!0\\.00$)(0|[1-9][0-9]{0,16})\\.[0-9]{2}$"
+      examples: ["1250.00"]
+    Balance:
+      type: string
+      description: Sıfır ya da daha büyük TRY tutarı, tam iki ondalıkla.
+      pattern: "^(0|[1-9][0-9]{0,16})\\.[0-9]{2}$"
+      examples: ["1000.00"]
+    Problem:
+      type: object
+      description: RFC 9457 hata gövdesi. Karar yalnızca `code` alanına göre verilir.
+      required: [title, status, code]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        code:
+          type: string
+    InvalidRequestProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            code:
+              enum: [INVALID_REQUEST]
+    HoldConflictProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            code:
+              enum: [HOLD_ALREADY_RELEASED, IDEMPOTENCY_CONFLICT]
+    HoldRejectedProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            code:
+              enum: [INSUFFICIENT_FUNDS, ACCOUNT_NOT_FOUND]
+    HoldNotFoundProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            code:
+              enum: [HOLD_NOT_FOUND]
+    CaptureConflictProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            code:
+              enum: [HOLD_ALREADY_RELEASED, HOLD_REJECTED]
+    ReleaseConflictProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            code:
+              enum: [HOLD_ALREADY_CAPTURED]
+    AccountNotFoundProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            code:
+              enum: [ACCOUNT_NOT_FOUND]
+    TemporarilyUnavailableProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            code:
+              enum: [TEMPORARILY_UNAVAILABLE]
