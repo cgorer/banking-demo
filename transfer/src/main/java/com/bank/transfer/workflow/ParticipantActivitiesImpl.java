@@ -9,6 +9,7 @@ import com.bank.transfer.client.CallOutcome.Unknown;
 import com.bank.transfer.client.FastGatewayClient;
 import com.bank.transfer.client.FraudClient;
 import com.bank.transfer.client.NotificationClient;
+import com.bank.transfer.client.PaymentLookup;
 import com.bank.transfer.domain.Transfer;
 import com.bank.transfer.persistence.TransferRepository;
 import io.temporal.failure.ApplicationFailure;
@@ -19,6 +20,8 @@ import org.springframework.stereotype.Component;
 @Component
 @ActivityImpl(taskQueues = TransferWorkflow.TASK_QUEUE)
 class ParticipantActivitiesImpl implements ParticipantActivities, PaymentActivities {
+
+  private static final String UNKNOWN = "UNKNOWN";
 
   private final TransferRepository transfers;
   private final FraudClient fraud;
@@ -55,6 +58,26 @@ class ParticipantActivitiesImpl implements ParticipantActivities, PaymentActivit
   }
 
   @Override
+  public StepResult resolvePayment(UUID transferId) {
+    var result =
+        switch (fast.query(transferId)) {
+          case PaymentLookup.Accepted() -> StepResult.success();
+          case PaymentLookup.Rejected(var code) -> StepResult.storedRejection(code);
+          // İlk istek hâlâ yolda olabilir; aynı kimlik ikinci bir ödeme yaratmaz.
+          case PaymentLookup.NotFound() -> sendPayment(transferId);
+          case PaymentLookup.NoAnswer(var reason) ->
+              throw ApplicationFailure.newFailure(reason, UNKNOWN);
+        };
+    if (!result.succeeded() && result.businessRejection(REJECTIONS).isEmpty()) {
+      throw ApplicationFailure.newFailure(
+          "Kesin olmayan ret: HTTP %d %s"
+              .formatted(result.rejectionStatus(), result.rejectionCode()),
+          UNKNOWN);
+    }
+    return result;
+  }
+
+  @Override
   public StepResult captureHold(UUID transferId) {
     return toResult(account.capture(transferId));
   }
@@ -78,7 +101,7 @@ class ParticipantActivitiesImpl implements ParticipantActivities, PaymentActivit
       case Success() -> StepResult.success();
       case Rejected(var status, var code) -> new StepResult(status, code);
       case NotProcessed(var reason) -> throw ApplicationFailure.newFailure(reason, NOT_PROCESSED);
-      case Unknown(var reason) -> throw ApplicationFailure.newFailure(reason, "UNKNOWN");
+      case Unknown(var reason) -> throw ApplicationFailure.newFailure(reason, UNKNOWN);
     };
   }
 }

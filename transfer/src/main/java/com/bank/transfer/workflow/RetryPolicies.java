@@ -24,6 +24,12 @@ final class RetryPolicies {
    */
   static final ActivityOptions PAYMENT = singleAttempt(Duration.ofSeconds(8));
 
+  /** FAST sonucunu öğrenme: 2 sn'den 5 dk'ya büyüyen aralıklarla, kesin cevap gelene kadar. */
+  static final ActivityOptions PAYMENT_RESOLUTION =
+      options(
+          Duration.ofSeconds(15),
+          backoff(Duration.ofSeconds(2)).setMaximumInterval(Duration.ofMinutes(5)));
+
   /** FAST gönderimleri arasındaki beklemeler; ilk gönderimle birlikte 5 deneme eder. */
   static final List<Duration> PAYMENT_WAITS =
       List.of(

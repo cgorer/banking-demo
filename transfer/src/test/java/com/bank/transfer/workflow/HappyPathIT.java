@@ -5,10 +5,8 @@ import static com.bank.transfer.workflow.FakeParticipants.FRAUD_CHECK;
 import static com.bank.transfer.workflow.FakeParticipants.HOLD;
 import static com.bank.transfer.workflow.FakeParticipants.NOTIFICATION;
 import static com.bank.transfer.workflow.FakeParticipants.PAYMENT;
-import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.github.tomakehurst.wiremock.http.Fault;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
@@ -55,19 +53,5 @@ class HappyPathIT extends WorkflowScenario {
     awaitWorkflow(id, WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED);
 
     assertHistoryHasNoCustomerData(id);
-  }
-
-  /** Hata yolları eklenene kadar (#13-#16) havale durur; bloke kalkmaz, ödeme yinelenmez. */
-  @Test
-  void paymentWithoutAClearAnswerIsLeftForReview() {
-    PARTICIPANTS.answer(PAYMENT, aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER));
-
-    var id = startTransfer();
-    awaitWorkflow(id, WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_FAILED);
-
-    assertThat(PARTICIPANTS.callsFor(id)).containsExactly(FRAUD_CHECK, HOLD, PAYMENT);
-    var transfer = transfers.get(id.toString());
-    assertThat(transfer.json("/status")).isEqualTo("PENDING");
-    assertThat(transfer.json("/attentionRequired")).isEqualTo("true");
   }
 }

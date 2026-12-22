@@ -11,9 +11,8 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Adımların sırası, geçici hatalarda vazgeçme ve kesin retlerden sonraki yol (SPEC 4.2). FAST'in
- * belirsiz sonuçları (#15) ile capture, release ve bildirim hataları (#16) ele alınana kadar
- * havaleyi incelemeye bırakır: bloke kaldırılmaz, ödeme yinelenmez.
+ * Adımların sırası, geçici ve belirsiz hatalar ve kesin retlerden sonraki yol (SPEC 4.2). Capture,
+ * release ve bildirim hataları ele alınana kadar (#16) havaleyi incelemeye bırakır.
  *
  * <p>Aynı geçmişle her zaman aynı kararı vermelidir: burada saat, rastgelelik, HTTP ve veritabanı
  * kullanılmaz.
@@ -25,8 +24,6 @@ public class TransferWorkflowImpl implements TransferWorkflow {
       Set.of(FailureCode.FRAUD_LIMIT_EXCEEDED, FailureCode.FRAUD_BLACKLISTED);
   private static final Set<FailureCode> HOLD_REJECTIONS =
       Set.of(FailureCode.INSUFFICIENT_FUNDS, FailureCode.ACCOUNT_NOT_FOUND);
-  private static final Set<FailureCode> PAYMENT_REJECTIONS =
-      Set.of(FailureCode.RECEIVER_ACCOUNT_CLOSED, FailureCode.FAST_REJECTED);
 
   private final ParticipantActivities checks =
       Workflow.newActivityStub(ParticipantActivities.class, RetryPolicies.CHECK);
@@ -34,6 +31,8 @@ public class TransferWorkflowImpl implements TransferWorkflow {
       Workflow.newActivityStub(ParticipantActivities.class, RetryPolicies.SINGLE_ATTEMPT);
   private final PaymentActivities payments =
       Workflow.newActivityStub(PaymentActivities.class, RetryPolicies.PAYMENT);
+  private final PaymentActivities uncertainPayments =
+      Workflow.newActivityStub(PaymentActivities.class, RetryPolicies.PAYMENT_RESOLUTION);
   private final TransferRecordActivities transferRecord =
       Workflow.newActivityStub(TransferRecordActivities.class, RetryPolicies.TRANSFER_RECORD);
 
@@ -106,7 +105,7 @@ public class TransferWorkflowImpl implements TransferWorkflow {
     if (payment.succeeded()) {
       return Optional.empty();
     }
-    var refusal = refusalOf(payment, PAYMENT_REJECTIONS);
+    var refusal = refusalOf(payment, PaymentActivities.REJECTIONS);
     if (refusal.status() == TransferStatus.FAILED) {
       throw needsReview("FAST", payment);
     }
@@ -115,8 +114,10 @@ public class TransferWorkflowImpl implements TransferWorkflow {
   }
 
   /**
-   * @return karşı bankanın cevabı; hiçbir deneme işlenmediyse boş
-   * @throws ActivityFailure bir denemenin sonucu belirsizse; ondan sonra yeniden gönderilmez
+   * Zaman aşımı ve çökme dahil, "işlenmedi" dışındaki her hata belirsizliktir. İlk belirsizlikten
+   * sonra bu döngüye dönülmez; böylece boş cevap, yani release izni, bir belirsizliği gizleyemez.
+   *
+   * @return karşı bankanın kesin cevabı; hiçbir deneme işlenmediyse boş
    */
   private Optional<StepResult> sendUntilProcessed(UUID transferId) {
     var waits = RetryPolicies.PAYMENT_WAITS.iterator();
@@ -125,7 +126,7 @@ public class TransferWorkflowImpl implements TransferWorkflow {
         return Optional.of(payments.sendPayment(transferId));
       } catch (ActivityFailure e) {
         if (!wasNotProcessed(e)) {
-          throw e;
+          return Optional.of(uncertainPayments.resolvePayment(transferId));
         }
       }
       if (!waits.hasNext()) {

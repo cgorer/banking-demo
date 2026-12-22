@@ -29,10 +29,12 @@ final class FakeParticipants implements ServeEventListener {
   static final String FRAUD_CHECK = "PUT /fraud-checks/{transferId}";
   static final String HOLD = "PUT /holds/{transferId}";
   static final String PAYMENT = "PUT /payments/{transferId}";
+  static final String QUERY = "GET /payments/{transferId}";
   static final String CAPTURE = "POST /holds/{transferId}/capture";
   static final String RELEASE = "POST /holds/{transferId}/release";
   static final String NOTIFICATION = "PUT /notifications/{transferId}";
 
+  private static final String OUTSIDE_CONTRACT = "X-Outside-Contract";
   private static final String UUID_PATTERN = "[0-9a-f-]{36}";
   private static final Map<String, OpenApiContract> CONTRACTS =
       Map.of(
@@ -73,6 +75,7 @@ final class FakeParticipants implements ServeEventListener {
     answer(FRAUD_CHECK, success("decision", "APPROVED"));
     answer(HOLD, success("state", "HELD"));
     answer(PAYMENT, success("status", "ACCEPTED"));
+    answer(QUERY, problem(404, "PAYMENT_NOT_FOUND"));
     answer(CAPTURE, success("state", "CAPTURED"));
     answer(RELEASE, success("state", "RELEASED"));
     answer(NOTIFICATION, success("status", "SENT"));
@@ -113,6 +116,11 @@ final class FakeParticipants implements ServeEventListener {
         .withBody("{\"title\":\"Hata\",\"status\":%d,\"code\":\"%s\"}".formatted(status, code));
   }
 
+  /** Araya giren bir proxy'nin ürettiği gibi, sözleşmede olmayan cevap. */
+  static ResponseDefinitionBuilder outsideContract(int status) {
+    return aResponse().withStatus(status).withHeader(OUTSIDE_CONTRACT, "true").withBody("<html>");
+  }
+
   /** Çağrı katılımcıya ulaştığında, cevap dönmeden önce çalışır. */
   void onCall(Consumer<Call> observer) {
     this.observer = observer;
@@ -149,6 +157,9 @@ final class FakeParticipants implements ServeEventListener {
         return;
       }
       var response = event.getResponse();
+      if (response.getHeaders().getHeader(OUTSIDE_CONTRACT).isPresent()) {
+        return;
+      }
       contract.assertResponse(
           method, path, response.getStatus(), response.getMimeType(), response.getBodyAsString());
     } catch (Throwable e) {
