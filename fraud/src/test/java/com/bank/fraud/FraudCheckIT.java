@@ -140,14 +140,21 @@ class FraudCheckIT {
     assertThat(savedChecks()).isZero();
   }
 
-  @Test
-  void transferIdMustBeAUuid() {
+  @ParameterizedTest
+  @ValueSource(strings = {"42", "1-1-1-1-1", "7d0f5c3e2a4b4a539c1e0b8f6d1a2c34"})
+  void malformedTransferIdIsRejectedWithoutBeingStored(String malformedId) {
+    var before = allSavedChecks();
     var body = "{\"receiverIban\":\"%s\",\"amount\":\"100.00\"}".formatted(RECEIVER);
 
-    var response = fraud.send("42", body);
+    var response = fraud.send(malformedId, body);
 
     assertThat(response.status()).isEqualTo(400);
     assertThat(response.json("/code")).isEqualTo("INVALID_REQUEST");
+    assertThat(allSavedChecks()).isEqualTo(before);
+  }
+
+  private int allSavedChecks() {
+    return jdbc.sql("SELECT count(*) FROM fraud_check").query(Integer.class).single();
   }
 
   private int savedChecks() {

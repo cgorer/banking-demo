@@ -9,7 +9,6 @@ import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.web.servlet.client.RestTestClient;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @Import(PostgresTestConfiguration.class)
@@ -20,19 +19,11 @@ class FraudApplicationIT {
 
   @Test
   void healthIsUpWhenDatabaseIsReachable() {
-    RestTestClient.bindToServer()
-        .baseUrl("http://localhost:" + port)
-        .build()
-        .get()
-        .uri("/actuator/health")
-        .exchange()
-        .expectStatus()
-        .isOk()
-        .expectBody()
-        .jsonPath("$.status")
-        .isEqualTo("UP")
-        .jsonPath("$.components.db.status")
-        .isEqualTo("UP");
+    var health = new FraudCheckClient(port).health();
+
+    assertThat(health.status()).isEqualTo(200);
+    assertThat(health.json("/status")).isEqualTo("UP");
+    assertThat(health.json("/components/db/status")).isEqualTo("UP");
   }
 
   @Test

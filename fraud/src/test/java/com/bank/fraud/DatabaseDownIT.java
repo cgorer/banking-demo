@@ -3,10 +3,6 @@ package com.bank.fraud;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -35,7 +31,8 @@ class DatabaseDownIT {
     var fraud = new FraudCheckClient(port);
     assertThat(fraud.check(UUID.randomUUID(), RECEIVER, "100.00").status()).isEqualTo(200);
     refuseConnections();
-    await().atMost(Duration.ofSeconds(15)).until(() -> healthStatus() == 503);
+    await().atMost(Duration.ofSeconds(15)).until(() -> fraud.health().status() == 503);
+    assertThat(fraud.health().json("/status")).isEqualTo("DOWN");
 
     var startedAt = System.nanoTime();
     var response = fraud.check(UUID.randomUUID(), RECEIVER, "100.00");
@@ -58,12 +55,5 @@ class DatabaseDownIT {
             "--command=SELECT pg_terminate_backend(pid) FROM pg_stat_activity"
                 + " WHERE datname = 'test'");
     assertThat(result.getExitCode()).as(result.getStderr()).isZero();
-  }
-
-  private int healthStatus() throws Exception {
-    var request =
-        HttpRequest.newBuilder(URI.create("http://localhost:%d/actuator/health".formatted(port)))
-            .build();
-    return HttpClient.newHttpClient().send(request, BodyHandlers.discarding()).statusCode();
   }
 }
