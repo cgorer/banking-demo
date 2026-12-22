@@ -17,6 +17,7 @@
   <packaging>pom</packaging>
 
   <modules>
+    <module>account</module>
     <module>fraud</module>
   </modules>
 
