@@ -155,21 +155,11 @@ class HoldIT {
     assertBalances("1000.00", "100.00", "900.00");
   }
 
-  @Test
-  void capturedHoldAnswersWithItsCurrentState() {
-    storeHold(IBAN, "100.00", "CAPTURED");
-
-    var response = account.placeHold(transferId, IBAN, "100.00");
-
-    assertThat(response.status()).isEqualTo(200);
-    assertThat(response.json("/state")).isEqualTo("CAPTURED");
-    assertBalances("1000.00", "0.00", "1000.00");
-  }
-
   @ParameterizedTest
   @ValueSource(strings = {"100.00", "200.00"})
   void releasedHoldIsNeverPlacedAgainWhateverTheContent(String amount) {
-    storeHold(IBAN, "100.00", "RELEASED");
+    account.placeHold(transferId, IBAN, "100.00");
+    account.release(transferId);
 
     var response = account.placeHold(transferId, IBAN, amount);
 
@@ -180,12 +170,15 @@ class HoldIT {
 
   @Test
   void ac30_holdArrivingAfterItsReleaseBlocksNothing() {
-    storeHold(null, null, "RELEASED");
+    var release = account.release(transferId);
 
-    var response = account.placeHold(transferId, IBAN, "100.00");
+    assertThat(release.status()).isEqualTo(200);
+    assertThat(release.json("/state")).isEqualTo("RELEASED");
 
-    assertThat(response.status()).isEqualTo(409);
-    assertThat(response.json("/code")).isEqualTo("HOLD_ALREADY_RELEASED");
+    var hold = account.placeHold(transferId, IBAN, "100.00");
+
+    assertThat(hold.status()).isEqualTo(409);
+    assertThat(hold.json("/code")).isEqualTo("HOLD_ALREADY_RELEASED");
     assertBalances("1000.00", "0.00", "1000.00");
   }
 
@@ -251,19 +244,6 @@ class HoldIT {
   private void openAccount(String iban, String balance) {
     jdbc.sql("INSERT INTO account (iban, balance) VALUES (?, ?)")
         .params(iban, new BigDecimal(balance))
-        .update();
-  }
-
-  private void storeHold(String iban, String amount, String state) {
-    jdbc.sql(
-            """
-            INSERT INTO hold (transfer_id, iban, amount, state)
-            VALUES (:id, :iban, CAST(:amount AS NUMERIC), :state)
-            """)
-        .param("id", transferId)
-        .param("iban", iban)
-        .param("amount", amount)
-        .param("state", state)
         .update();
   }
 

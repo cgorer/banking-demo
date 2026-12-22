@@ -45,4 +45,25 @@ public class AccountRepository {
             .update()
         == 1;
   }
+
+  /** Bloke edilmiş parayı hesaptan düşer. */
+  public void capture(Iban iban, Amount amount) {
+    settle("SET balance = balance - :amount, held = held - :amount", iban, amount);
+  }
+
+  /** Bloke edilmiş parayı yeniden kullanılabilir yapar. */
+  public void release(Iban iban, Amount amount) {
+    settle("SET held = held - :amount", iban, amount);
+  }
+
+  private void settle(String change, Iban iban, Amount amount) {
+    var updated =
+        jdbc.sql("UPDATE account " + change + " WHERE iban = :iban")
+            .param("iban", iban.value())
+            .param("amount", amount.value())
+            .update();
+    if (updated != 1) {
+      throw new IllegalStateException("Blokesi olan hesap bulunamadı");
+    }
+  }
 }

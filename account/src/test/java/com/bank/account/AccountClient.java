@@ -35,6 +35,25 @@ class AccountClient {
     return exchange(request, "/holds/{transferId}");
   }
 
+  Response capture(UUID transferId) {
+    return settle(transferId.toString(), "capture");
+  }
+
+  Response release(UUID transferId) {
+    return settle(transferId.toString(), "release");
+  }
+
+  /**
+   * @param action {@code capture} ya da {@code release}
+   */
+  Response settle(String transferId, String action) {
+    var request =
+        HttpRequest.newBuilder(uri("/holds/%s/%s".formatted(transferId, action)))
+            .POST(BodyPublishers.noBody())
+            .build();
+    return exchange(request, "/holds/{transferId}/" + action);
+  }
+
   Response getAccount(String iban) {
     return exchange(HttpRequest.newBuilder(uri("/accounts/" + iban)).build(), "/accounts/{iban}");
   }
