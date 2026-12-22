@@ -7,8 +7,6 @@ import com.bank.transfer.domain.TransferNotFoundException;
 import com.bank.transfer.domain.TransferOrder;
 import com.bank.transfer.persistence.TransferRepository;
 import com.bank.transfer.workflow.WorkflowStarter;
-import io.grpc.StatusRuntimeException;
-import io.temporal.client.WorkflowException;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,22 +32,13 @@ public class TransferService {
     var id = UUID.randomUUID();
     if (transfers.saveIfKeyIsNew(key, id, order)) {
       log.info("Havale alındı transferId={}", id);
-      start(id);
+      workflows.start(id);
     }
     var transfer = transfers.getByKey(key);
     if (!transfer.order().equals(order)) {
       throw new IdempotencyKeyReusedException();
     }
     return transfer;
-  }
-
-  /** Havale kaydedildi; başlatılamaması müşteriye hata olarak dönmez. */
-  private void start(UUID transferId) {
-    try {
-      workflows.start(transferId);
-    } catch (WorkflowException | StatusRuntimeException e) {
-      log.error("Havalenin workflow'u başlatılamadı transferId={}", transferId, e);
-    }
   }
 
   public Transfer get(UUID transferId) {

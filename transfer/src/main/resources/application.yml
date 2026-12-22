@@ -12,6 +12,8 @@ spring:
   temporal:
     connection:
       target: localhost:7233
+    # Worker'ı WorkerStarter açar; starter'ınki Temporal kapalıyken uygulamayı kapatır.
+    start-workers: false
     workers-auto-discovery:
       workflow-packages: com.bank.transfer.workflow
       register-activity-beans: true

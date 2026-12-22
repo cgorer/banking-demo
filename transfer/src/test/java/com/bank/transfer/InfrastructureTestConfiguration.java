@@ -1,6 +1,5 @@
 package com.bank.transfer;
 
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.DynamicPropertyRegistrar;
@@ -8,8 +7,12 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-/** Gerçek PostgreSQL ve gerçek Temporal. Aynı ayarlı testler tek uygulama bağlamını paylaşır. */
-@TestConfiguration(proxyBeanMethods = false)
+/**
+ * Gerçek PostgreSQL ve gerçek Temporal. Aynı ayarlı testler tek uygulama bağlamını paylaşır.
+ *
+ * <p>Yalnızca {@code @Import} ile kullanılır. {@code @TestConfiguration} taşımaz; yoksa uygulamayı
+ * kendisi açan testlerde (WorkflowStarterIT) paket taramasına takılır.
+ */
 public class InfrastructureTestConfiguration {
 
   private static final int TEMPORAL_PORT = 7233;
