@@ -23,7 +23,8 @@ import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.github.tomakehurst.wiremock.http.Fault;
 import java.io.IOException;
-import java.net.ServerSocket;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -221,14 +222,14 @@ class ParticipantClientIT {
 
   @Test
   void refusedConnectionIsNotProcessed() throws IOException {
-    int closedPort;
-    try (var socket = new ServerSocket(0)) {
-      closedPort = socket.getLocalPort();
+    // Port tutulur ama dinlenmez; bırakılsaydı arada başka bir sunucu alıp cevap verebilirdi.
+    try (var socket = new Socket()) {
+      socket.bind(new InetSocketAddress(0));
+
+      var outcome = fastAt("http://localhost:" + socket.getLocalPort()).send(id, ORDER);
+
+      assertThat(outcome).isInstanceOf(NotProcessed.class);
     }
-
-    var outcome = fastAt("http://localhost:" + closedPort).send(id, ORDER);
-
-    assertThat(outcome).isInstanceOf(NotProcessed.class);
   }
 
   /** Yönlendirilemeyen adres; ağdan bağımsız hali {@link OutcomeClassifierTest}. */

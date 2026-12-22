@@ -18,5 +18,8 @@ public interface TransferRecordActivities {
 
   void markNotified(UUID transferId);
 
+  void markNotificationFailed(UUID transferId);
+
+  /** Havale ilerleyemiyor: bir insan bakmalıdır. */
   void requireAttention(UUID transferId);
 }

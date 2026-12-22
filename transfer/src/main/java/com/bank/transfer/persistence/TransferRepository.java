@@ -80,7 +80,7 @@ public class TransferRepository {
   }
 
   public void complete(UUID id) {
-    update("status = 'COMPLETED'", id);
+    update("status = 'COMPLETED', attention_required = false", id);
   }
 
   public void reject(UUID id, FailureCode failureCode) {
@@ -92,7 +92,12 @@ public class TransferRepository {
   }
 
   private void finishUnsuccessfully(UUID id, TransferStatus status, FailureCode failureCode) {
-    jdbc.sql("UPDATE transfer SET status = :status, failure_code = :failureCode WHERE id = :id")
+    jdbc.sql(
+            """
+            UPDATE transfer
+            SET status = :status, failure_code = :failureCode, attention_required = false
+            WHERE id = :id
+            """)
         .param("id", id)
         .param("status", status.name())
         .param("failureCode", failureCode.name())
@@ -103,6 +108,11 @@ public class TransferRepository {
     update("notification_status = 'SENT'", id);
   }
 
+  public void markNotificationFailed(UUID id) {
+    update("notification_status = 'FAILED'", id);
+  }
+
+  /** İşaret, havale sonuçlanınca kalkar. */
   public void requireAttention(UUID id) {
     update("attention_required = true", id);
   }

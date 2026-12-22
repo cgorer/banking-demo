@@ -24,7 +24,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 /** Adım sırası ve kararlar; Temporal'ın bellek içi test sunucusuyla, HTTP ve veritabanı olmadan. */
 class TransferWorkflowTest {
@@ -61,15 +60,6 @@ class TransferWorkflowTest {
     runTransfer();
 
     assertThat(activities.calls).isEqualTo(HAPPY_PATH);
-  }
-
-  /** Bu adımların kendi tekrarları #16'da gelir. */
-  @ParameterizedTest
-  @ValueSource(strings = {"captureHold", "notifyCustomer"})
-  void stepWithoutAClearResultIsNotRepeatedAndLeavesTheTransferForReview(String step) {
-    activities.failures.put(step, failures("UNKNOWN", 100));
-
-    assertStoppedAt(step);
   }
 
   @ParameterizedTest
@@ -140,32 +130,66 @@ class TransferWorkflowTest {
     }
   }
 
-  /** Karşı banka uzun süre cevap vermese de vazgeçilmez; düzelince havale kendiliğinden biter. */
-  @Test
-  void ac16_uncertainPaymentIsAskedUntilThereIsAnAnswer() {
-    activities.failures.put("sendPayment", failures("UNKNOWN", 1));
-    activities.failures.put("resolvePayment", failures("NOT_PROCESSED", 10));
+  /**
+   * Para gitmiş ya da gitmiş olabilir; vazgeçilmez. 10. başarısız denemede bir kez uyarılır, servis
+   * düzelince havale kendiliğinden biter.
+   */
+  @ParameterizedTest
+  @CsvSource({
+    "resolvePayment, 9,  2;4;8;16;32;64;128;256;300",
+    "resolvePayment, 12, 2;4;8;16;32;64;128;256;300;300;300;300",
+    "captureHold,    9,  2;4;8;16;32;64;128;256;300",
+    "captureHold,    12, 2;4;8;16;32;64;128;256;300;300;300;300",
+    "releaseHold,    9,  2;4;8;16;32;64;128;256;300",
+    "releaseHold,    12, 2;4;8;16;32;64;128;256;300;300;300;300",
+  })
+  void ac16_ac17_ac20_ac23_stepIsNeverGivenUpAndAlertsOnce(String step, int failed, String waits) {
+    if (step.equals("resolvePayment")) {
+      activities.failures.put("sendPayment", failures("UNKNOWN", 1));
+    }
+    if (step.equals("releaseHold")) {
+      activities.results.put("sendPayment", new StepResult(422, "FAST_REJECTED"));
+    }
+    activities.failures.put(step, failures("NOT_PROCESSED", failed));
 
     runTransfer();
 
-    assertWaits("resolvePayment", "2;4;8;16;32;64;128;256;300;300");
-    assertThat(activities.calls)
-        .contains("complete")
-        .doesNotContain("releaseHold", "requireAttention");
+    assertWaits(step, waits);
+    var expected = new ArrayList<>(List.of("checkFraud", "placeHold", "sendPayment"));
+    expected.addAll(Collections.nCopies(Math.min(failed, 10), step));
+    if (failed >= 10) {
+      expected.add("requireAttention");
+    }
+    expected.addAll(Collections.nCopies(failed + 1 - Math.min(failed, 10), step));
+    expected.addAll(
+        switch (step) {
+          case "resolvePayment" -> List.of("captureHold", "complete");
+          case "captureHold" -> List.of("complete");
+          default -> List.of("reject FAST_REJECTED");
+        });
+    expected.addAll(List.of("notifyCustomer", "markNotified"));
+    assertThat(activities.calls).isEqualTo(expected);
   }
 
-  /**
-   * Release'in geçici hatası ödemenin hatası sanılıp reddedilmiş ödeme yeniden gönderilmemelidir.
-   */
   @Test
-  void rejectedPaymentIsNotRepeatedWhenTheReleaseFails() {
-    activities.results.put("sendPayment", new StepResult(422, "FAST_REJECTED"));
-    activities.failures.put("releaseHold", failures("NOT_PROCESSED", 100));
+  void ac24_notificationIsGivenUpAfterTenAttempts() {
+    activities.failures.put("notifyCustomer", failures("NOT_PROCESSED", 100));
 
-    assertThatThrownBy(this::runTransfer).isInstanceOf(WorkflowFailedException.class);
+    runTransfer();
 
+    assertWaits("notifyCustomer", "1;2;4;8;16;32;64;128;256");
     assertThat(activities.calls)
-        .isEqualTo(callsUntil("sendPayment", "releaseHold; requireAttention"));
+        .containsSubsequence("complete", "notifyCustomer", "markNotificationFailed")
+        .doesNotContain("requireAttention", "markNotified");
+  }
+
+  @Test
+  void rejectedNotificationIsGivenUpAtOnce() {
+    activities.results.put("notifyCustomer", new StepResult(409, "IDEMPOTENCY_CONFLICT"));
+
+    runTransfer();
+
+    assertThat(activities.calls).isEqualTo(callsUntil("notifyCustomer", "markNotificationFailed"));
   }
 
   @ParameterizedTest
@@ -206,7 +230,6 @@ class TransferWorkflowTest {
     "sendPayment,    422, INSUFFICIENT_FUNDS",
     "sendPayment,    400, FAST_REJECTED",
     "captureHold,    409, HOLD_ALREADY_RELEASED",
-    "notifyCustomer, 409, IDEMPOTENCY_CONFLICT",
   })
   void rejectionThatCannotBeTrustedIsLeftForReview(String step, int status, String code) {
     activities.results.put(step, new StepResult(status, code));
@@ -326,6 +349,11 @@ class TransferWorkflowTest {
     @Override
     public void markNotified(UUID transferId) {
       calls.add("markNotified");
+    }
+
+    @Override
+    public void markNotificationFailed(UUID transferId) {
+      calls.add("markNotificationFailed");
     }
 
     @Override

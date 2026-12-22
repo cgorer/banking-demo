@@ -9,10 +9,11 @@ import io.temporal.workflow.Workflow;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
- * Adımların sırası, geçici ve belirsiz hatalar ve kesin retlerden sonraki yol (SPEC 4.2). Capture,
- * release ve bildirim hataları ele alınana kadar (#16) havaleyi incelemeye bırakır.
+ * Adımların sırası, tekrarlar, telafi ve inceleme (SPEC 4.2, SPEC-temporal 3.3-3.6). Workflow'un
+ * başarısız kapanması, havalenin insan incelemesi beklediği anlamına gelir.
  *
  * <p>Aynı geçmişle her zaman aynı kararı vermelidir: burada saat, rastgelelik, HTTP ve veritabanı
  * kullanılmaz.
@@ -27,12 +28,19 @@ public class TransferWorkflowImpl implements TransferWorkflow {
 
   private final ParticipantActivities checks =
       Workflow.newActivityStub(ParticipantActivities.class, RetryPolicies.CHECK);
-  private final ParticipantActivities participants =
-      Workflow.newActivityStub(ParticipantActivities.class, RetryPolicies.SINGLE_ATTEMPT);
+  private final ParticipantActivities holds =
+      Workflow.newActivityStub(ParticipantActivities.class, RetryPolicies.HOLD_CHANGE);
+  private final ParticipantActivities holdsAfterAlert =
+      Workflow.newActivityStub(ParticipantActivities.class, RetryPolicies.HOLD_CHANGE_AFTER_ALERT);
+  private final ParticipantActivities notifications =
+      Workflow.newActivityStub(ParticipantActivities.class, RetryPolicies.NOTIFICATION);
   private final PaymentActivities payments =
       Workflow.newActivityStub(PaymentActivities.class, RetryPolicies.PAYMENT);
   private final PaymentActivities uncertainPayments =
       Workflow.newActivityStub(PaymentActivities.class, RetryPolicies.PAYMENT_RESOLUTION);
+  private final PaymentActivities uncertainPaymentsAfterAlert =
+      Workflow.newActivityStub(
+          PaymentActivities.class, RetryPolicies.PAYMENT_RESOLUTION_AFTER_ALERT);
   private final TransferRecordActivities transferRecord =
       Workflow.newActivityStub(TransferRecordActivities.class, RetryPolicies.TRANSFER_RECORD);
 
@@ -54,7 +62,11 @@ public class TransferWorkflowImpl implements TransferWorkflow {
       return;
     }
 
-    var capture = participants.captureHold(transferId);
+    var capture =
+        persistently(
+            transferId,
+            () -> holds.captureHold(transferId),
+            () -> holdsAfterAlert.captureHold(transferId));
     if (!capture.succeeded()) {
       throw needsReview("Capture", capture);
     }
@@ -126,7 +138,7 @@ public class TransferWorkflowImpl implements TransferWorkflow {
         return Optional.of(payments.sendPayment(transferId));
       } catch (ActivityFailure e) {
         if (!wasNotProcessed(e)) {
-          return Optional.of(uncertainPayments.resolvePayment(transferId));
+          return Optional.of(resolvePayment(transferId));
         }
       }
       if (!waits.hasNext()) {
@@ -136,13 +148,39 @@ public class TransferWorkflowImpl implements TransferWorkflow {
     }
   }
 
+  private StepResult resolvePayment(UUID transferId) {
+    return persistently(
+        transferId,
+        () -> uncertainPayments.resolvePayment(transferId),
+        () -> uncertainPaymentsAfterAlert.resolvePayment(transferId));
+  }
+
+  /**
+   * Vazgeçilemeyen adım: 10. başarısız denemede bir kez uyarır, sonra cevap gelene kadar sürdürür
+   * (SPEC-temporal 3.5).
+   */
+  private StepResult persistently(
+      UUID transferId, Supplier<StepResult> untilAlert, Supplier<StepResult> afterAlert) {
+    try {
+      return untilAlert.get();
+    } catch (ActivityFailure e) {
+      transferRecord.requireAttention(transferId);
+      Workflow.sleep(RetryPolicies.WAIT_AFTER_ALERT);
+      return afterAlert.get();
+    }
+  }
+
   private static boolean wasNotProcessed(ActivityFailure failure) {
     return failure.getCause() instanceof ApplicationFailure cause
         && cause.getType().equals(PaymentActivities.NOT_PROCESSED);
   }
 
   private void release(UUID transferId) {
-    var release = participants.releaseHold(transferId);
+    var release =
+        persistently(
+            transferId,
+            () -> holds.releaseHold(transferId),
+            () -> holdsAfterAlert.releaseHold(transferId));
     if (!release.succeeded()) {
       throw needsReview("Release", release);
     }
@@ -165,12 +203,19 @@ public class TransferWorkflowImpl implements TransferWorkflow {
     notifyCustomer(transferId);
   }
 
+  /** Bildirim havalenin sonucunu değiştirmez; gönderilemezse bırakılır. */
   private void notifyCustomer(UUID transferId) {
-    var notification = participants.notifyCustomer(transferId);
-    if (!notification.succeeded()) {
-      throw needsReview("Bildirim", notification);
+    boolean notified;
+    try {
+      notified = notifications.notifyCustomer(transferId).succeeded();
+    } catch (ActivityFailure e) {
+      notified = false;
     }
-    transferRecord.markNotified(transferId);
+    if (notified) {
+      transferRecord.markNotified(transferId);
+    } else {
+      transferRecord.markNotificationFailed(transferId);
+    }
   }
 
   private static ApplicationFailure needsReview(String step, StepResult result) {
