@@ -18,6 +18,7 @@
 
   <modules>
     <module>account</module>
+    <module>e2e-tests</module>
     <module>fast-gateway</module>
     <module>fraud</module>
     <module>notification</module>

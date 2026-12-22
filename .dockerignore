@@ -1,0 +1,7 @@
+# Yalnızca üretim kodu; test ya da doküman değişince imajlar yeniden derlenmez.
+*
+!pom.xml
+!mvnw
+!.mvn
+!*/pom.xml
+!*/src/main
