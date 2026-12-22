@@ -11,6 +11,7 @@ import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.github.tomakehurst.wiremock.extension.Parameters;
 import com.github.tomakehurst.wiremock.extension.ServeEventListener;
+import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
 import java.util.List;
 import java.util.Map;
@@ -81,6 +82,20 @@ final class FakeParticipants implements ServeEventListener {
     var parts = operation.split(" ");
     var path = parts[1].replace("{transferId}", UUID_PATTERN);
     server.stubFor(request(parts[0], urlPathMatching(path)).willReturn(answer));
+  }
+
+  /** İlk çağrılara sırayla bu cevaplar, sonrakilere önceden ayarlanmış cevap verilir. */
+  void answerFirst(String operation, ResponseDefinitionBuilder... answers) {
+    var parts = operation.split(" ");
+    var path = parts[1].replace("{transferId}", UUID_PATTERN);
+    for (var i = 0; i < answers.length; i++) {
+      server.stubFor(
+          request(parts[0], urlPathMatching(path))
+              .inScenario(operation)
+              .whenScenarioStateIs(i == 0 ? Scenario.STARTED : "çağrı " + i)
+              .willSetStateTo("çağrı " + (i + 1))
+              .willReturn(answers[i]));
+    }
   }
 
   static ResponseDefinitionBuilder success(String field, String value) {

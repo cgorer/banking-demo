@@ -77,7 +77,7 @@ class ParticipantActivitiesImpl implements ParticipantActivities, PaymentActivit
     return switch (outcome) {
       case Success() -> StepResult.success();
       case Rejected(var status, var code) -> new StepResult(status, code);
-      case NotProcessed(var reason) -> throw ApplicationFailure.newFailure(reason, "NOT_PROCESSED");
+      case NotProcessed(var reason) -> throw ApplicationFailure.newFailure(reason, NOT_PROCESSED);
       case Unknown(var reason) -> throw ApplicationFailure.newFailure(reason, "UNKNOWN");
     };
   }
