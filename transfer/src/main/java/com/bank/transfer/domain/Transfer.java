@@ -8,5 +8,4 @@ public record Transfer(
     TransferOrder order,
     TransferStatus status,
     FailureCode failureCode,
-    NotificationStatus notificationStatus,
     boolean attentionRequired) {}

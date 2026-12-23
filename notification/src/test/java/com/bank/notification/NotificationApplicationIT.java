@@ -19,7 +19,7 @@ class NotificationApplicationIT {
 
   @Test
   void healthIsUpWhenDatabaseIsReachable() {
-    var health = new NotificationClient(port).health();
+    var health = new NotificationHttpClient(port).health();
 
     assertThat(health.status()).isEqualTo(200);
     assertThat(health.json("/status")).isEqualTo("UP");
@@ -34,5 +34,13 @@ class NotificationApplicationIT {
             .single();
 
     assertThat(historyTables).isEqualTo(1);
+  }
+
+  /** Bildirimler yalnızca Kafka'dan gelir (SPEC 18.3.4). */
+  @Test
+  void notificationsCannotBeSentOverRest() {
+    var path = "/notifications/7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34";
+
+    assertThat(new NotificationHttpClient(port).statusOf("PUT", path)).isEqualTo(404);
   }
 }

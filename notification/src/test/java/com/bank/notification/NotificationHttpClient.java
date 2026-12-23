@@ -9,34 +9,31 @@ import java.net.http.HttpResponse.BodyHandlers;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Servisi HTTP üzerinden çağırır ve her cevabı sözleşmeyle doğrular (AC-38). */
-class NotificationClient {
+class NotificationHttpClient {
 
   private static final OpenApiContract CONTRACT = OpenApiContract.load("notification");
   private static final HttpClient HTTP = HttpClient.newHttpClient();
 
   private final int port;
 
-  NotificationClient(int port) {
+  NotificationHttpClient(int port) {
     this.port = port;
   }
 
-  static String body(String receiverIban, String amount, String outcome, String failureCode) {
-    return """
-    {"senderIban":"TR060006200000000000001001","receiverIban":"%s","amount":"%s",\
-    "outcome":"%s","failureCode":%s}\
-    """
-        .formatted(
-            receiverIban, amount, outcome, failureCode == null ? "null" : '"' + failureCode + '"');
-  }
-
-  Response send(String transferId, String body) {
+  /** Sözleşmede olmayan bir adresin durum kodu. */
+  int statusOf(String method, String path) {
     var request =
-        HttpRequest.newBuilder(
-                URI.create("http://localhost:%d/notifications/%s".formatted(port, transferId)))
-            .header("Content-Type", "application/json")
-            .PUT(BodyPublishers.ofString(body))
+        HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+            .method(method, BodyPublishers.noBody())
             .build();
-    return exchange(request, "/notifications/{transferId}");
+    try {
+      return HTTP.send(request, BodyHandlers.discarding()).statusCode();
+    } catch (IOException e) {
+      throw new AssertionError(e);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new AssertionError(e);
+    }
   }
 
   /** {@code Accept} göndermez; cevap Actuator'ın kendi medya tipiyle gelir. */

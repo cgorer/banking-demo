@@ -98,10 +98,9 @@ final class TransferProcesses {
   void save(UUID id) {
     jdbc.sql(
             """
-            INSERT INTO transfer (id, idempotency_key, sender_iban, receiver_iban, amount, status,
-                                  notification_status)
+            INSERT INTO transfer (id, idempotency_key, sender_iban, receiver_iban, amount, status)
             VALUES (:id, :key, 'TR060006200000000000001001', 'TR540006400000000000002001', 100,
-                    'PENDING', 'PENDING')
+                    'PENDING')
             """)
         .param("id", id)
         .param("key", id.toString())

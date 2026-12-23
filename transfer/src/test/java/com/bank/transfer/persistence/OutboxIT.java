@@ -10,6 +10,7 @@ import com.bank.transfer.domain.Iban;
 import com.bank.transfer.domain.IdempotencyKey;
 import com.bank.transfer.domain.TransferOrder;
 import com.bank.transfer.workflow.ParticipantActivities;
+import com.bank.transfer.workflow.TransferRecordActivities;
 import com.networknt.schema.InputFormat;
 import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SpecificationVersion;
@@ -47,6 +48,7 @@ class OutboxIT {
 
   @Autowired TransferRepository transfers;
   @Autowired ParticipantActivities activities;
+  @Autowired TransferRecordActivities records;
   @Autowired JdbcClient jdbc;
 
   private final UUID id = UUID.randomUUID();
@@ -157,6 +159,19 @@ class OutboxIT {
     assertThat(event.json().at("/outcome").asString()).isEqualTo("REJECTED");
     assertThat(event.json().at("/failureCode").asString()).isEqualTo("FAST_REJECTED");
     activities.notifyCustomer(id);
+    assertThat(onlyEvent()).isEqualTo(event);
+  }
+
+  @Test
+  void ac60_oldNotificationMarksChangeNothing() {
+    transfers.complete(id);
+    var event = onlyEvent();
+    var before = transfers.find(id);
+
+    records.markNotified(id);
+    records.markNotificationFailed(id);
+
+    assertThat(transfers.find(id)).isEqualTo(before);
     assertThat(onlyEvent()).isEqualTo(event);
   }
 

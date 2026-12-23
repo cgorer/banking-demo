@@ -39,13 +39,10 @@ class TransferRecordActivitiesImpl implements TransferRecordActivities {
   }
 
   @Override
-  public void markNotified(UUID transferId) {
-    transfers.markNotified(transferId);
-  }
+  public void markNotified(UUID transferId) {}
 
   @Override
   public void markNotificationFailed(UUID transferId) {
-    transfers.markNotificationFailed(transferId);
     log.warn("Müşteri bilgilendirilemedi transferId={}", transferId);
   }
 

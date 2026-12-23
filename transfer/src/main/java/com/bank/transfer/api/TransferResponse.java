@@ -1,7 +1,6 @@
 package com.bank.transfer.api;
 
 import com.bank.transfer.domain.FailureCode;
-import com.bank.transfer.domain.NotificationStatus;
 import com.bank.transfer.domain.Transfer;
 import com.bank.transfer.domain.TransferStatus;
 import java.util.UUID;
@@ -13,7 +12,6 @@ record TransferResponse(
     String amount,
     TransferStatus status,
     FailureCode failureCode,
-    NotificationStatus notificationStatus,
     boolean attentionRequired) {
 
   static TransferResponse from(Transfer transfer) {
@@ -25,7 +23,6 @@ record TransferResponse(
         order.amount().toString(),
         transfer.status(),
         transfer.failureCode(),
-        transfer.notificationStatus(),
         transfer.attentionRequired());
   }
 }

@@ -15,7 +15,7 @@ spring:
     username: notification
     password: notification
     hikari:
-      # Çağıranın 2 sn'lik cevap süresinden kısa: veritabanı yoksa zamanında 503 dönebilelim.
+      # Veritabanı yoksa olay da sağlık sorgusu da uzun beklemesin.
       connection-timeout: 1000
   kafka:
     # Compose ve canlı ortam SPRING_KAFKA_BOOTSTRAP_SERVERS ile ezer.

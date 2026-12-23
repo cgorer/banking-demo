@@ -63,7 +63,7 @@ class EventErrorsIT {
                   new String(broken.headers().lastHeader("id").value(), StandardCharsets.UTF_8));
           assertThat(header(letter, "eventType")).isEqualTo("TransferFinished");
         });
-    assertLoggedOnce(output, "ERROR");
+    assertLogged(output, "ERROR", 1);
   }
 
   /** Her satır, geçerli bir olayda yapılan tek bir değişikliktir. */
@@ -123,14 +123,23 @@ class EventErrorsIT {
 
   @Test
   void sameTransferWithOtherContentKeepsTheFirstAndGoesToTheDlt(CapturedOutput output) {
-    publish(finished(transferId, "100.00", "COMPLETED", null));
-    var other = finished(transferId, "200.00", "COMPLETED", null);
-    publish(other);
+    var first = finished(transferId, "100.00", "COMPLETED", null);
+    var content = first.value();
+    publish(first);
+    var others =
+        List.of(
+            finished(transferId, "200.00", "COMPLETED", null),
+            finished(transferId, "100.00", "FAILED", "FAST_UNAVAILABLE"),
+            message(transferId, content.replace(RECEIVER, "TR270006400000000000002002")),
+            message(transferId, content.replace(SENDER, "TR330006100519786457841326")));
+    others.forEach(this::publish);
     awaitEverythingBeforeThisIsRead();
 
     assertThat(savedAmounts(transferId)).containsExactly("100.00");
-    assertThat(deadLetters()).extracting(ConsumerRecord::value).containsExactly(other.value());
-    assertLoggedOnce(output, "ERROR");
+    assertThat(deadLetters())
+        .extracting(ConsumerRecord::value)
+        .containsExactlyElementsOf(others.stream().map(ProducerRecord::value).toList());
+    assertLogged(output, "ERROR", 4);
   }
 
   @Test
@@ -143,7 +152,7 @@ class EventErrorsIT {
 
     assertThat(savedAmounts(transferId)).isEmpty();
     assertThat(deadLetters()).isEmpty();
-    assertLoggedOnce(output, "WARN");
+    assertLogged(output, "WARN", 1);
     assertThat(output.getAll()).contains("TransferStarted");
   }
 
@@ -161,15 +170,14 @@ class EventErrorsIT {
   }
 
   /** Kafka istemcisinin kendi uyarıları sayılmaz. */
-  private void assertLoggedOnce(CapturedOutput output, String level) {
+  private void assertLogged(CapturedOutput output, String level, int times) {
     assertThat(
             output
                 .getAll()
                 .lines()
                 .filter(line -> line.contains(" " + level + " ") && line.contains(" c.b.n.")))
-        .singleElement()
-        .asString()
-        .contains(transferId.toString());
+        .hasSize(times)
+        .allMatch(line -> line.contains(transferId.toString()));
     assertThat(output.getAll()).doesNotContain(SENDER, RECEIVER);
   }
 
