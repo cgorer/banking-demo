@@ -1,6 +1,7 @@
 package com.bank.transfer.api;
 
 import com.bank.transfer.domain.IdempotencyKeyReusedException;
+import com.bank.transfer.domain.StockOrderNotFoundException;
 import com.bank.transfer.domain.TransferNotFoundException;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
@@ -31,6 +32,12 @@ class ApiAdvice extends ResponseEntityExceptionHandler {
   @ExceptionHandler
   ResponseEntity<Object> handle(TransferNotFoundException e) {
     return Problems.response(HttpStatus.NOT_FOUND, "Havale bulunamadı", "TRANSFER_NOT_FOUND");
+  }
+
+  @ExceptionHandler
+  ResponseEntity<Object> handle(StockOrderNotFoundException e) {
+    return Problems.response(
+        HttpStatus.NOT_FOUND, "Hisse emri bulunamadı", "STOCK_ORDER_NOT_FOUND");
   }
 
   @Override

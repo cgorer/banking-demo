@@ -27,6 +27,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.EnumSource.Mode;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
@@ -98,8 +99,11 @@ class OutboxIT {
         .isBetween(Instant.now().minus(Duration.ofMinutes(1)), Instant.now());
   }
 
+  /** Hisse kodları yalnızca emrin olayında geçer. */
   @ParameterizedTest
-  @EnumSource
+  @EnumSource(
+      mode = Mode.EXCLUDE,
+      names = {"STOCK_REJECTED", "STOCK_UNAVAILABLE"})
   void ac38_everyFailureCodeIsInTheContract(FailureCode code) throws IOException {
     transfers.reject(id, code);
 
