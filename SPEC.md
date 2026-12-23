@@ -953,7 +953,7 @@ Son satır bilinçlidir: yeni bir klasör unutulursa fazla test çalışır, eks
 
 - **Lint:** `./mvnw spotless:check`, artı `e2e-tests`'in derlenmesi. Uçtan uca testler PR'da çalışmadığı için en azından derlendikleri burada görülür.
 - **Test:** servis başına `./mvnw -pl <servis> verify`; birim ve entegrasyon testleri birlikte. Testler Docker'ı runner'ın kendisinden kullanır.
-- **Docker imajı:** `docker buildx bake`, servis tanımlarını `compose.yaml`'dan okur; Maven derlemesi bütün servisler için bir kez çalışır. PR'da imaj yalnızca derlenir. `main`'de `ghcr.io/huseyinbabal/banking-demo/<servis>` adıyla, commit SHA'sı ve `latest` etiketiyle gönderilir. Bir test düşerse hiçbir imaj gönderilmez.
+- **Docker imajı:** `docker buildx bake`, servis tanımlarını `compose.yaml`'dan okur; Maven derlemesi bütün servisler için bir kez çalışır. PR'da imaj yalnızca derlenir. `main`'de `ghcr.io/huseyinbabal/banking-demo/<servis>` adıyla, commit SHA'sı ve `latest` etiketiyle gönderilir. Bir test düşerse hiçbir imaj gönderilmez. O sırada `main` ilerlemişse `latest`'i yeni commit'in çalışması taşır.
 - **Mimari:** Gönderilen imajlar `linux/amd64` ve `linux/arm64` içerir; GitHub makineleri amd64, geliştirici Mac'leri arm64'tür. Jar mimariden bağımsız olduğu için yalnızca son katman iki kez hazırlanır.
 - **Uçtan uca:** `./mvnw -pl e2e-tests -am verify`, diğer modüllerin testleri tekrar edilmeden.
 - **Sonuç (`ci`):** bütün işlerin sonucunu tek kontrolde toplar. Bir iş düşerse ya da iptal olursa kırmızıdır, gerekmediği için atlananlar sorun sayılmaz. `main`'e birleştirmek için yalnızca bu kontrol zorunludur; servis testleri her PR'da çalışmadığı için tek tek zorunlu yapılamaz.
@@ -1008,14 +1008,14 @@ Depo herkese açıktır, PR'ı herkes açabilir.
 | Parça | Sürüm |
 |---|---|
 | `org.jacoco:jacoco-maven-plugin` | 0.8.16 (yeni bağımlılık, yalnızca derlemede) |
-| `docker/setup-buildx-action`, `setup-qemu-action`, `login-action`, `bake-action` | v4, v4, v4, v7 |
+| `docker/setup-buildx-action`, `setup-qemu-action`, `login-action` | v4 |
 | `actions/checkout`, `setup-java`, `upload-artifact`, `download-artifact` | v7, v6, v7, v8 |
 | Runner | `ubuntu-24.04`; herkese açık depoda 4 CPU, 16 GB ve ücretsiz |
 
 ```text
 .github/workflows/ci.yml          bütün işler
-.github/scripts/                  etkilenen servisler ve coverage tablosu; Python, ek paket yok
-.github/scripts/tests/            bu iki betiğin birim testleri; lint işinde çalışır
+.github/scripts/                  etkilenen servisler, coverage tablosu, imajlar; Python ve bash, ek paket yok
+.github/scripts/tests/            Python betiklerinin birim testleri; lint işinde çalışır
 pom.xml                           coverage profili
 Dockerfile                        derleme katmanı makinenin kendi mimarisinde çalışır
 ```

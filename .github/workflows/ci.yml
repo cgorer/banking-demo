@@ -15,12 +15,18 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
+# pipefail açık olsun: bir boru hattının ilk komutu düşünce adım yeşil kalmasın.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       services: ${{ steps.affected.outputs.services }}
+      images: ${{ steps.affected.outputs.images }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,15 +35,13 @@ jobs:
       # PR'da çekilen commit, PR'ın hedef dalla birleşmiş hâlidir; ilk ebeveyni hedef daldır.
       - name: Etkilenen servisleri bul
         id: affected
-        shell: bash # pipefail: git düşerse boş liste "etkilenen yok" sanılmasın
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            services=$(git diff --name-only --no-renames -z HEAD^1 HEAD \
-              | python3 .github/scripts/affected_services.py)
+            git diff --name-only --no-renames -z HEAD^1 HEAD \
+              | python3 .github/scripts/affected_services.py
           else
-            services=$(python3 .github/scripts/affected_services.py --all)
-          fi
-          echo "services=$services" | tee -a "$GITHUB_OUTPUT"
+            python3 .github/scripts/affected_services.py --all
+          fi | tee -a "$GITHUB_OUTPUT"
 
   lint:
     runs-on: ubuntu-24.04
@@ -80,7 +84,13 @@ jobs:
           cache: maven
       # Biçimi lint işi denetler; burada da düşerse testin sonucu görülmezdi.
       - name: Birim ve entegrasyon testleri
-        run: ./mvnw -B -ntp -pl "$SERVICE" verify -Dspotless.check.skip=true
+        run: ./mvnw -B -ntp -pl "$SERVICE" verify -Pcoverage -Dspotless.check.skip=true
+      - name: Coverage sonucunu ayır
+        run: cp "$SERVICE/target/site/jacoco/jacoco.csv" "$SERVICE.csv"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ matrix.service }}
+          path: ${{ matrix.service }}.csv
       - name: Raporları sakla
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -92,9 +102,165 @@ jobs:
             ${{ matrix.service }}/target/*.log
           if-no-files-found: ignore
 
+  # Sonraki PR'lar bununla karşılaştırılır; yalnızca beş servisin testi de geçince saklanır.
+  coverage-baseline:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-*
+          path: coverage
+          merge-multiple: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-main
+          path: coverage/
+
+  # Test düşse de çalışır: geçen servislerin tablosu yine görülür.
+  coverage-comment:
+    needs: [changes, test]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request'
+      && needs.changes.result == 'success' && needs.changes.outputs.services != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-*
+          path: coverage
+          merge-multiple: true
+      # Yalnızca bu deponun main'e push çalışmalarına bakılır; PR'ın yüklediği dosya kullanılmaz.
+      - name: main'in son sonucunu bul
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=20"
+          gh api "$runs" --jq '.workflow_runs[] | "\(.id) \(.head_sha)"' > runs.txt
+          while read -r run commit; do
+            found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?name=coverage-main" \
+              --jq '[.artifacts[] | select(.expired | not)] | length')
+            if [ "$found" -gt 0 ]; then
+              gh run download "$run" --repo "$GITHUB_REPOSITORY" --name coverage-main --dir main-coverage
+              echo "MAIN_COMMIT=$commit" >> "$GITHUB_ENV"
+              break
+            fi
+          done < runs.txt
+      - name: Tabloyu üret
+        env:
+          SERVICES: ${{ needs.changes.outputs.services }}
+        run: |
+          python3 .github/scripts/coverage_table.py "$SERVICES" coverage \
+            ${MAIN_COMMIT:+main-coverage "$MAIN_COMMIT"} | tee -a "$GITHUB_STEP_SUMMARY" > table.md
+          { echo '<!-- coverage -->'; cat table.md; } > comment.md
+      # Fork'tan gelen PR'da yazma yetkisi yoktur (403); tablo çalışma özetinde kalır.
+      - name: Yorumu yaz ya da güncelle
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          issues="repos/$GITHUB_REPOSITORY/issues"
+          comment=$(gh api --paginate "$issues/$PR/comments" --jq '.[]
+            | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- coverage -->")))
+            | .id' | sed -n 1p)
+          if [ -n "$comment" ]; then
+            request=(--method PATCH "$issues/comments/$comment")
+          else
+            request=(--method POST "$issues/$PR/comments")
+          fi
+          if ! answer=$(gh api "${request[@]}" --silent -F body=@comment.md 2>&1); then
+            echo "$answer"
+            [[ $answer == *"HTTP 403"* ]] || exit 1
+            echo "::warning::Yorum yazma yetkisi yok; coverage tablosu çalışma özetinde."
+          fi
+
+  e2e:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+      # Uçtan uca testler servisleri jar'larından açar. Onların testleri kendi işlerinde çalışır.
+      - name: Servisleri paketle
+        run: ./mvnw -B -ntp -pl '!e2e-tests' install -Dmaven.test.skip=true -Dspotless.check.skip=true
+      - name: Uçtan uca testler
+        run: ./mvnw -B -ntp -pl e2e-tests verify -Dspotless.check.skip=true
+      - name: Raporları ve servis loglarını sakla
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-raporlari-e2e
+          path: |
+            e2e-tests/target/failsafe-reports/
+            e2e-tests/target/*.log
+          if-no-files-found: ignore
+
+  # PR'da imaj yalnızca derlenir.
+  images:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.images != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: İmajları derle
+        env:
+          IMAGES: ${{ needs.changes.outputs.images }}
+        run: .github/scripts/images.sh "$IMAGES"
+
+  # Bir test düşerse hiçbir imaj gönderilmez.
+  publish:
+    needs: [changes, lint, test, e2e]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # main bu arada ilerlediyse latest'i yeni commit'in çalışması taşır; eskisi geri almasın.
+      - name: İmajları derle ve gönder
+        env:
+          IMAGES: ${{ needs.changes.outputs.images }}
+        run: |
+          tags=("$GITHUB_SHA")
+          newest=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$newest" = "$GITHUB_SHA" ]; then tags+=(latest); fi
+          .github/scripts/images.sh "$IMAGES" "ghcr.io/$GITHUB_REPOSITORY" "${tags[@]}"
+
   # Atlanan iş sorun değildir; düşen ya da iptal edilen iş kırmızıdır.
   ci:
-    needs: [changes, lint, test]
+    needs: [changes, lint, test, coverage-baseline, coverage-comment, e2e, images, publish]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

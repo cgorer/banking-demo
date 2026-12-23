@@ -66,7 +66,7 @@ flowchart LR
 
 **Paralel yapılabilir:** #11 bitince #12 ile #32; #16 bitince #17, #18 ve #33. #13-#16 aynı workflow kodunu değiştirdiği için sıralıdır. Aşama 8'de #69 bitince #70 ile #71, #71 bitince #73 ile #75 paraleldir; `transfer` geçişleri (#72, #74, #76) sıralıdır. Aşama 7 sıralıdır; her görev bir öncekinin kanıtına dayanır. #44 bitince #45 ve #48, #61 de bitince #47 paraleldir.
 
-**Aşama 9 (CI) öne alındı (2026-12-23):** #87 tamamlandı; açık PR'ı olan #75'ten sonra sıradaki görevler #88, #89 ve #90'dır; #76 ve yukarıdaki sıra onlardan sonra devam eder. Hepsi aynı iş akışı dosyasını değiştirdiği için sıralı yapılır. Kod görevleriyle ortak dosyaları yalnızca kök `pom.xml` ve `Dockerfile`'dır; istenirse #76 ile paralel yürüyebilir. #91 bekleyen bir ayardır, başka görevi durdurmaz.
+**Aşama 9 (CI) öne alındı (2026-12-23):** #87-#90 tamamlandı; sıradaki görev #76'dır; yukarıdaki sıra oradan devam eder. #91 depo ayarıdır ve en az üç gerçek PR bekler, başka görevi durdurmaz.
 
 ## Görevler
 
