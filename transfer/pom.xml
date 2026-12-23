@@ -33,6 +33,11 @@
       <groupId>io.temporal</groupId>
       <artifactId>temporal-spring-boot-starter</artifactId>
     </dependency>
+    <!-- Temporal da bunu kullanır; ikinci bir Netty eklenmez. -->
+    <dependency>
+      <groupId>io.grpc</groupId>
+      <artifactId>grpc-netty-shaded</artifactId>
+    </dependency>
     <dependency>
       <groupId>io.grpc</groupId>
       <artifactId>grpc-protobuf</artifactId>

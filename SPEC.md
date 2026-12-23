@@ -796,15 +796,16 @@ Servisin bilerek döndüğü hata, `google.rpc.ErrorInfo` ayrıntısı taşır (
 | 2 | `OK`, tanınan ret kodu | `REJECTED` |
 | 3 | `UNAVAILABLE` + `TEMPORARILY_UNAVAILABLE` ayrıntısı | `NOT_PROCESSED` |
 | 4 | Ayrıntısı olan `INVALID_ARGUMENT`, `NOT_FOUND`, `FAILED_PRECONDITION` | `REJECTED`; bugünkü `400`, `404`, `409` ile aynı işlenir |
-| 5 | Bağlantı **hiç kurulamadı**: `UNAVAILABLE` ve neden zincirinde `ConnectException` | `NOT_PROCESSED` |
+| 5 | Bağlantı **hiç kurulamadı**: `UNAVAILABLE` ve neden zincirinde `ConnectException` ya da `UnknownHostException` | `NOT_PROCESSED` |
 | 6 | Diğer her şey: `DEADLINE_EXCEEDED`, `CANCELLED`, `INTERNAL`, ayrıntısız `UNAVAILABLE`, `UNIMPLEMENTED`, tanınmayan cevap | `UNKNOWN` |
 
-`UNAVAILABLE` tek başına **hiçbir şey kanıtlamaz**. grpc-java 1.84.1 ile gerçek bağlantılar üzerinde ölçüldü (2026-12-23):
+`UNAVAILABLE` tek başına **hiçbir şey kanıtlamaz**. grpc-java 1.84.1 ile gerçek bağlantılar üzerinde ölçüldü (2026-12-23; Mac'te ve servis imajıyla aynı Linux'ta aynı sonuç):
 
-| Durum | Kod | Nedeninde `ConnectException` | İstek işlendi mi? |
+| Durum | Kod | Nedeninde 5. satırdaki istisna | İstek işlendi mi? |
 |---|---|---|---|
 | Port kapalı | `UNAVAILABLE` | var | hayır |
 | Adres cevap vermiyor, 1 sn | `UNAVAILABLE` | var | hayır |
+| Servisin adı çözülmüyor (Compose'da durdurulmuş konteyner) | `UNAVAILABLE` | var | hayır |
 | İstek işlendi, sonra bağlantı koptu | `UNAVAILABLE` | **yok** | **evet** |
 | Cevap süresi doldu | `DEADLINE_EXCEEDED` | yok | **evet** |
 | Sunucu çağrı sırasında kapandı | `CANCELLED` | yok | **evet** |
@@ -815,7 +816,7 @@ Yanlış sınıflandırmanın iki yönü eşit değildir. `NOT_PROCESSED`'i `UNK
 
 - **Süreler** 4.4'teki gibidir: bağlantı 1 sn; cevap 2 sn, FAST'te 5 sn. gRPC'nin deadline'ı bağlantıyı da kapsar, bu yüzden bağlantı ve cevap süresinin toplamıdır (3 ve 6 sn). Her çağrıda deadline zorunludur; gRPC'nin varsayılanı sınırsız beklemektir.
 - **Otomatik tekrar kapalıdır** (`disableRetry`). gRPC bazı çağrıları kendiliğinden yeniden gönderir; her deneme Temporal geçmişinde görünmelidir.
-- **Yeniden bağlanma:** Kopan kanal giderek uzayan aralıklarla bağlanmayı dener ve arada gelen çağrıları hemen reddeder. Düzelen servis bu yüzden geç fark edilebilir, FAST'in 5 denemesi boşa gidebilir. İstemci, kanal hata durumundaysa çağrıdan önce beklemeyi sıfırlar (`resetConnectBackoff`).
+- **Yeniden bağlanma:** Kopan kanal giderek uzayan aralıklarla bağlanmayı dener ve arada gelen çağrıları hemen reddeder. Düzelen servis bu yüzden geç fark edilebilir, FAST'in 5 denemesi boşa gidebilir. İstemci, kanal hata durumundaysa çağrıdan önce beklemeyi sıfırlar (`resetConnectBackoff`) ve bağlantıya bağlantı süresi (1 sn) kadar zaman tanır; bu süre deadline'ın içindedir.
 - **Birden çok örnek:** Kanal `dns:///` adresiyle ve `round_robin` ile açılır. gRPC'nin varsayılanı bütün çağrıları tek bağlantıdan, yani tek örneğe gönderir; `account` üç örneğe çıkınca (`SPEC-hisse.md` 4.5) yük dağılmazdı.
 
 #### 19.3.5 Sunucu
@@ -841,7 +842,8 @@ Yanlış sınıflandırmanın iki yönü eşit değildir. `NOT_PROCESSED`'i `UNK
 
 | Parça | Sürüm | Not |
 |---|---|---|
-| `spring-boot-starter-grpc-server` / `-client` | Spring Boot 4.1.2 yönetir | Spring gRPC 1.1.2, grpc-java 1.84.1, Netty |
+| `spring-boot-starter-grpc-server` | Spring Boot 4.1.2 yönetir | Katılımcılar için. Spring gRPC 1.1.2, grpc-java 1.84.1, Netty |
+| `grpc-netty-shaded` | 1.84.1, Spring Boot yönetir | `transfer`'in istemcisi için. Temporal zaten getiriyor; istemci starter'ı ikinci bir Netty eklerdi. 19.3.4'teki ayarlar doğrudan kanalda yapılır. |
 | `io.github.ascopes:protobuf-maven-plugin` | 5.1.11, Spring Boot yönetir | `contracts/`'tan kod üretir; `protoc`'u kendisi indirir |
 
 `ErrorInfo` için gereken `proto-google-common-protos` doğrudan ya da dolaylı bağımlılık olarak gelir. WireMock'un başka kullanıcısı kalmazsa kaldırılır.
@@ -885,7 +887,7 @@ Yeniler:
 
 ### 19.6 Riskler
 
-- **Sınıflandırma kütüphanenin iç davranışına dayanır.** `ConnectException` nedeni belgelenmiş bir söz değildir; grpc-java sürümü değişince farklı olabilir. AC-62 bunu her derlemede sınar. Neden kaybolursa sonuç `UNKNOWN` olur, para güvendedir ama AC-64 düşer.
+- **Sınıflandırma kütüphanenin iç davranışına dayanır.** Neden zincirindeki istisnalar belgelenmiş bir söz değildir; grpc-java sürümü değişince farklı olabilir. AC-62 bunu her derlemede sınar. Neden kaybolursa sonuç `UNKNOWN` olur, para güvendedir ama AC-64 düşer.
 - **Elle deneme zorlaşır.** Bloke, fraud ve ödeme artık `curl` ile çağrılamaz. Tarayıcı ve genel HTTP araçları da göremez.
 - **Yeni örnekler geç fark edilir.** İstemci DNS'e yalnızca bağlantı sorunlarında yeniden bakar; sonradan eklenen `account` örneği hemen yük almayabilir. Aşama 6'da örnek sayısı baştan sabittir.
 - **Test değişikliği büyüktür.** Üretim kodu görece küçüktür, ama `transfer`'in bütün hata testleri WireMock'a dayanıyor.
