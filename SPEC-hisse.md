@@ -106,7 +106,7 @@ Tekrar denemeleri, belirsizlikte "önce sor", 10. denemede uyarı ve inceleme ku
 
 ### 4.4 `notification`
 
-Bugünkü sözleşme `receiverIban` ister; hisse emrinde alıcı yoktur. Hisse sonucu için ayrı bir uç eklenir: `PUT /stock-order-notifications/{orderId}`. Var olan `/notifications/{transferId}` değişmez. Kararın saklanması ve tekrar kuralları aynıdır.
+Bugünkü sözleşme `receiverIban` ister; hisse emrinde alıcı yoktur. Hisse sonucu için ayrı bir olay tanımlanır ve `stock-order.events` topic'inden okunur; HTTP ucu açılmaz. `transfer` olayı, emrin sonucuyla aynı transaction'da `outbox`'a yazar. Tekrar ve hata kuralları `SPEC.md` 18.3.4'teki gibidir.
 
 ### 4.5 Üçer örnek
 
@@ -136,7 +136,7 @@ Bugünkü sözleşme `receiverIban` ister; hisse emrinde alıcı yoktur. Hisse s
 
 Kapsam dışı: hisse satışı, portföy, canlı fiyat, kısmi gerçekleşme, komisyon, yetersiz bakiyede sıraya alıp bekletme.
 
-Outbox/Debezium ile asenkron bildirim, circuit breaker, bulkhead ve rate limit bu değişiklikte yoktur; ayrı spec'lerde ele alınır.
+Outbox/Debezium ile asenkron bildirim `SPEC.md` 18. bölümdedir ve önce yapılır. Circuit breaker, bulkhead ve rate limit bu değişiklikte yoktur; ayrı spec'lerde ele alınır.
 
 ## 8. Karara bağlanan sorular
 

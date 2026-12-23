@@ -481,7 +481,7 @@ Aksi yazmıyorsa başlangıç: bakiye 1.000,00, bloke 0, havale tutarı 100,00. 
 
 ## 17. Karara bağlanan sorular
 
-V1 için açık soru yok; 18. bölümün soruları 18.8'dedir. 2026-12-22'de onaylananlar:
+V1 için açık soru yok; 18. bölümün kararları 18.8'dedir. 2026-12-22'de onaylananlar:
 
 1. Bildirim başarısız havalede de gider.
 2. Timeout'tan sonra karşı banka ne kadar geç dönerse dönsün, sorgu `404` alırsa ödeme aynı kimlikle yeniden gönderilir; süre sınırı yoktur.
@@ -489,7 +489,7 @@ V1 için açık soru yok; 18. bölümün soruları 18.8'dedir. 2026-12-22'de ona
 
 ## 18. Değişiklik: Bildirimin Kafka üzerinden gitmesi
 
-Durum: önerildi (2026-12-23), henüz uygulanmadı.
+Durum: onaylandı (2026-12-23), henüz uygulanmadı.
 
 Bu bölüm 1-17'yi ve `SPEC-temporal.md`'yi değiştirir. Çelişirlerse bu bölüm geçerlidir; burada yazmayan her şey oradaki gibidir. Uygulanana kadar 1-17 çalışan sistemi anlatır.
 
@@ -665,12 +665,10 @@ Yeniler:
 
 Kapsam dışı: gerçek SMS ya da e-posta, `notification`'dan `transfer`'e geri bildirim, bildirim sorgulama API'si, DLT'yi yeniden işleme aracı, `outbox` temizliği, Schema Registry, Kafka kimlik doğrulaması ve çoklu broker, diğer adımların asenkron yapılması.
 
-**`SPEC-hisse.md`'ye etkisi:** 4.4'teki `PUT /stock-order-notifications/{orderId}` ucu açılmaz. Hisse emrinin sonucu da aynı `outbox` tablosundan, `stock-order.events` topic'iyle gider. #47 ve #49 planlama sırasında buna göre güncellenir ve bu değişiklikten sonra yapılır.
+**`SPEC-hisse.md`'ye etkisi:** 4.4'teki `PUT /stock-order-notifications/{orderId}` ucu açılmaz. Hisse emrinin sonucu da aynı `outbox` tablosundan, `stock-order.events` topic'iyle gider. #47 ve #49 buna göre güncellendi ve bu değişiklikten sonra yapılır.
 
-### 18.8 Onay bekleyen sorular
+### 18.8 Karara bağlanan sorular
 
-Bu bölüm, önerilen cevaplara göre yazıldı.
-
-1. **Reddedilen ve başarısız havaleler de olay üretsin mi?** Öneri: evet. Bugün de bildiriliyorlar; yalnızca onaylananlar gitseydi müşteri reddi öğrenemezdi.
-2. **`notificationStatus` API'den kalksın mı?** Öneri: evet (18.3.5). Kalması istenirse `notification`'ın geri olay göndermesi gerekir.
-3. **Olaylar yalnızca `transfer-db`'den mi gelsin?** Öneri: evet. SysCanvas v2 çiziminde dört veritabanı bağlıydı, ama havalenin sonucunu yalnızca `transfer` bilir ve `fast-gateway` karşı bankayı temsil eder.
+1. **Reddedilen ve başarısız havaleler de olay üretir**; yalnızca onaylananlar gitseydi müşteri reddi öğrenemezdi.
+2. **`notificationStatus` API'den kalkar** (18.3.5).
+3. **Olaylar yalnızca `transfer-db`'den gelir.** Havalenin sonucunu yalnızca `transfer` bilir; `fast-gateway` karşı bankayı temsil eder.

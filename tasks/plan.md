@@ -1,6 +1,6 @@
 # Uygulama Planı: FAST Havale Sistemi — V1
 
-Kaynak spec: `SPEC.md` ve onu değiştiren `SPEC-temporal.md` (metinde "T"; çelişirlerse o geçerlidir). Aşama 6: `SPEC-hisse.md`
+Kaynak spec: `SPEC.md` ve onu değiştiren `SPEC-temporal.md` (metinde "T"; çelişirlerse o geçerlidir). Aşama 6: `SPEC-hisse.md`. Aşama 7: `SPEC.md` 18. bölüm
 
 Görevler GitHub Issues'da izlenir: [huseyinbabal/banking-demo](https://github.com/huseyinbabal/banking-demo/issues). Durum, kabul kriterleri ve doğrulama adımları oradadır; bu dosya yalnızca sırayı, teknik kararları ve riskleri tutar. `tasks/todo.md` yoktur.
 
@@ -41,13 +41,39 @@ flowchart LR
     19 --> 52
     52 --> 53
     20 --> 53
+    58 --> 59 --> 60 --> 61 --> 62 --> 63 --> 64
+    64 --> 20
+    61 --> 47
+    62 --> 49
 ```
 
-#1-#18, #32 ve #33 tamamlandı.
+#1-#18, #32 ve #33 tamamlandı. #19 bekletiliyor (`blocked`); yarım işi `feat/19-uctan-uca-hatalar` dalındadır.
 
-**Paralel yapılabilir:** #11 bitince #12 ile #32; #16 bitince #17, #18 ve #33. #13-#16 aynı workflow kodunu değiştirdiği için sıralıdır. Aşama 6'da #43 ve #44 hemen başlayabilir; #44 bitince #45, #47 ve #48 paraleldir.
+**Sıradaki görev: #58.** Öncelik sırası: Aşama 7 (`oncelikli` etiketi, #58'den #64'e), sonra Aşama 6. #20, #19'u; #52 ve #53 de ikisini bekler.
+
+**Paralel yapılabilir:** #11 bitince #12 ile #32; #16 bitince #17, #18 ve #33. #13-#16 aynı workflow kodunu değiştirdiği için sıralıdır. Aşama 7 sıralıdır; her görev bir öncekinin kanıtına dayanır. #43 ve #44 ondan bağımsızdır, istenirse yanında yapılabilir. #44 bitince #45 ve #48, #61 de bitince #47 paraleldir.
 
 ## Görevler
+
+Liste yapılış sırasındadır: önce Aşama 7, sonra diğer açık görevler.
+
+### [Aşama 7: Bildirim Kafka üzerinden](https://github.com/huseyinbabal/banking-demo/milestone/7) — öncelikli
+
+Numarası büyük olsa da Aşama 6'dan ve bekletilen #19'dan önce yapılır. Kaynak: `SPEC.md` 18. bölüm.
+
+1. [#58](https://github.com/huseyinbabal/banking-demo/issues/58) Transfer: havale sonucunu olay olarak outbox'a yaz
+2. [#59](https://github.com/huseyinbabal/banking-demo/issues/59) Kafka ve Debezium: olay outbox'tan topic'e ulaşır (önce: #58)
+3. [#60](https://github.com/huseyinbabal/banking-demo/issues/60) Notification: bildirimi Kafka'dan oluştur (önce: #59)
+4. [#61](https://github.com/huseyinbabal/banking-demo/issues/61) Notification: bozuk mesaj ve veritabanı kesintisi (önce: #60)
+5. [#62](https://github.com/huseyinbabal/banking-demo/issues/62) Transfer: bildirim çağrısını workflow'dan çıkar (önce: #61)
+6. [#63](https://github.com/huseyinbabal/banking-demo/issues/63) Uçtan uca: bildirim yolundaki servisler kapalıyken havale (önce: #62)
+7. [#64](https://github.com/huseyinbabal/banking-demo/issues/64) Eski bildirim ucunu ve `notificationStatus`'u kaldır (önce: #63)
+
+Kontrol noktası 1 (#59 sonrası): bir havalenin olayı gerçek Debezium ile `transfer.events`'te görülür. Çalışmazsa sürüm kararı burada verilir, #60'a geçilmez.
+
+Kontrol noktası 2 (#61 sonrası): bildirim iki yoldan da gelir ve teke iner; hata tablosu (18.3.4) yeşildir. REST yolu ancak bundan sonra kapanır.
+
+Kontrol noktası 3 (#64 sonrası): AC-52..AC-60 yeşil, `v1-*` geçmişleri değişmeden oynatılır.
 
 ### [Aşama 1: Temel](https://github.com/huseyinbabal/banking-demo/milestone/1)
 
@@ -92,9 +118,9 @@ Kontrol noktası: AC-03..AC-24 ve AC-42 yeşil; SPEC 4.2 karar tablosu ile workf
 - [#18](https://github.com/huseyinbabal/banking-demo/issues/18) Birden fazla orchestrator örneği (önce: #16, #32)
 - [#33](https://github.com/huseyinbabal/banking-demo/issues/33) Kayıtlı workflow geçmişleriyle uyumluluk testi (önce: #16)
 - [#19](https://github.com/huseyinbabal/banking-demo/issues/19) Uçtan uca kritik hatalar (önce: #17, #18)
-- [#20](https://github.com/huseyinbabal/banking-demo/issues/20) Genel tutarlılık testi, README ve spec birleştirme (önce: #19, #33)
+- [#20](https://github.com/huseyinbabal/banking-demo/issues/20) Genel tutarlılık testi, README ve spec birleştirme (önce: #19, #33, #64)
 
-Kontrol noktası: 43 başarı kriterinin her biri en az bir testle eşleşir; `./mvnw clean verify` temiz geçer; son inceleme.
+Kontrol noktası: AC-01..AC-43 (AC-24 hariç) ve AC-52..AC-60'ın her biri en az bir testle eşleşir; `./mvnw clean verify` temiz geçer; son inceleme.
 
 ### [Aşama 6: Hisse alımı](https://github.com/huseyinbabal/banking-demo/milestone/6)
 
@@ -102,9 +128,9 @@ Kontrol noktası: 43 başarı kriterinin her biri en az bir testle eşleşir; `.
 - [#44](https://github.com/huseyinbabal/banking-demo/issues/44) Hisse alımı sözleşmeleri
 - [#45](https://github.com/huseyinbabal/banking-demo/issues/45) Stock servisi: emir ve sorgulama (önce: #44)
 - [#46](https://github.com/huseyinbabal/banking-demo/issues/46) Stock servisi: cevap vermeyen modlar (önce: #45)
-- [#47](https://github.com/huseyinbabal/banking-demo/issues/47) Notification: hisse emri sonucu (önce: #44)
+- [#47](https://github.com/huseyinbabal/banking-demo/issues/47) Notification: hisse emri sonucu (önce: #44, #61)
 - [#48](https://github.com/huseyinbabal/banking-demo/issues/48) Transfer: hisse emri başlatma ve sorgulama (önce: #44)
-- [#49](https://github.com/huseyinbabal/banking-demo/issues/49) Transfer: hisse alımı mutlu yol (önce: #48, #33)
+- [#49](https://github.com/huseyinbabal/banking-demo/issues/49) Transfer: hisse alımı mutlu yol (önce: #48, #33, #62)
 - [#50](https://github.com/huseyinbabal/banking-demo/issues/50) Transfer: hisse alımında hatalar (önce: #49)
 - [#51](https://github.com/huseyinbabal/banking-demo/issues/51) Compose: üçer örnek ve uçtan uca hisse alımı (önce: #46, #47, #50, #18)
 - [#52](https://github.com/huseyinbabal/banking-demo/issues/52) Uçtan uca: FAST ve hisse aynı bakiyeyi paylaşır (önce: #51, #43, #19)
@@ -133,6 +159,8 @@ Denenmemiş tasarım kararları:
 - `e2e-tests`, `compose.yaml`'ı değil Testcontainers'ı kullanır; geliştiricinin açık ortamıyla port çakışmaz.
 - Aynı bakiyeyi paylaşan işlemler `account`'taki satır kilidiyle sıraya girer; Redis yoktur (`SPEC-hisse.md` 3).
 - Uçtan uca testte her orchestrator örneği farklı bir `account` örneğine yönlendirilir. Tek ada bağlanan istemci açık bağlantıyı yeniden kullanır ve hep aynı örneğe gidebilir.
+- Bildirim yolu taşınırken REST ve Kafka bir süre birlikte çalışır (#60-#61). İkisi de aynı `transfer_id` ile yazdığı için tek bildirim oluşur; arada bildirimsiz kalınan bir sürüm yoktur.
+- Debezium yalnızca `e2e-tests`'te açılır; `transfer` testleri `outbox` satırına, `notification` testleri gerçek Kafka'ya bakar (18.5).
 
 ## Riskler
 
@@ -148,6 +176,10 @@ Denenmemiş tasarım kararları:
 | Uçtan uca ortamın ağırlığı (11 konteyner) | Orta | Senaryoların çoğu WireMock ile sınanır; gerçek ortamda yalnızca kritik olanlar çalışır. |
 | Aynı hesaba yüklenen isteklerin `account`'un bağlantı havuzunu doldurması: işlemler reddedilmek yerine `FAILED` olur | Orta | #43 erken ölçer, #52 gerçek yükle doğrular. Düşerse havuz ya da deneme sayısı ayrıca kararlaştırılır. |
 | Ortak kuralları iki workflow'a paylaştırırken süren havalelerin bozulması | Yüksek | #33, #49'den önce biter; kayıtlı geçmişler yeniden oynatılır. |
+| Debezium 3.7.1'in PostgreSQL 18 ile çalışmaması; belge 18'i açıkça anmıyor | Yüksek | #59 ikinci sıradadır ve bunu gerçek ortamda kanıtlar; #58 tek başına zararsızdır. |
+| Güncelleme sırasında süren havalenin bildirimsiz kalması | Yüksek | #62 sürümü sonucun yazılmasından önce ayırır; eski yol `outbox`'a yazar (18.3.6, AC-60). |
+| Debezium kapalıyken biriken WAL'ın `transfer-db` diskini doldurması | Yüksek | `max_slot_wal_keep_size=1GB` (#59). |
+| Aynı dosyalarda çakışma: #59 `compose.yaml`'ı, #59 ve #63 #19'un dalındaki e2e ortamını değiştirir | Düşük | Commit edilmemiş yerel `compose.yaml` değişikliği korunur; #19'a dönülünce dal güncellenir. |
 
 ## Açık sorular
 
