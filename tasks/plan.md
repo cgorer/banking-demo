@@ -241,7 +241,7 @@ Denenmemiş tasarım kararları:
 | gRPC'nin `UNAVAILABLE` kodunun hem bağlanılamayan hem işlenip kopan istekte gelmesi | Yüksek | #70'te gerçek ağda kanıtlandı; şüphede `UNKNOWN`. FAST en son geçer (#76). |
 | #61'in ertelenmesi: `notification-db` kapalıyken ya da bozuk mesajda bildirim atlanabilir | Orta | Para etkilenmez, olay `outbox`'ta kalır. Aşama 8 biter bitmez #61 yapılır. |
 | Süreye bağlı testlerin GitHub makinesinde düşmesi | Orta | #87'de görülür ve orada düzeltilir; otomatik tekrar yoktur. `ci` ancak üç gerçek PR'dan sonra zorunlu olur (#91). |
-| Uçtan uca hatanın `main`'e birleştikten sonra görülmesi | Orta | Karar (SPEC 20.10). PR'da derlenir; hatalı commit'in imajı GHCR'a gitmez. |
+| Uçtan uca hatanın ancak sürüm etiketinde görülmesi | Orta | Karar (SPEC 20.10). PR'da derlenir; hatalı commit'in imajı GHCR'a gitmez. |
 | `protoc` ve gRPC eklentisinin Mac ile Docker derlemesinde farklı davranması | Giderildi | #69'da ikisinde de derlendi. |
 
 ## Açık sorular

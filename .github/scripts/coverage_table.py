@@ -30,7 +30,7 @@ def _counts(file):
 
 def table(tested, current, main, main_commit):
     """tested: bu PR'da testi çalıştırılan servisler; sonucu yoksa testi düşmüştür."""
-    compared = f" (`main` `{main_commit[:7]}` ile karşılaştırma)" if main_commit else ""
+    compared = f" (son tam çalışma `{main_commit[:7]}` ile karşılaştırma)" if main_commit else ""
     lines = [
         f"**Coverage**{compared}",
         "",
@@ -48,9 +48,9 @@ def table(tested, current, main, main_commit):
 
     notes = []
     if not main_commit:
-        notes.append("Değişim hesaplanamadı: `main` için saklanmış bir sonuç yok.")
+        notes.append("Değişim hesaplanamadı: karşılaştırılacak bir sonuç yok.")
     else:
-        notes.append(_list("`main` sonucunda olmayan servisler", [s for s in shown if s not in main]))
+        notes.append(_list("Karşılaştırılan sonuçta olmayan servisler", [s for s in shown if s not in main]))
     failed = [service for service in tested if service not in current]
     notes.append(_list("Sonucu alınamayan servisler (testi düştü)", failed))
     notes.append(_list("Testi çalışmayan servisler", [s for s in SERVICES if s not in tested]))
