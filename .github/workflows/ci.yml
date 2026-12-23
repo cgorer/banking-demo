@@ -183,9 +183,37 @@ jobs:
             echo "::warning::Yorum yazma yetkisi yok; coverage tablosu çalışma özetinde."
           fi
 
+  e2e:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+      # Uçtan uca testler servisleri jar'larından açar. Onların testleri kendi işlerinde çalışır.
+      - name: Servisleri paketle
+        run: ./mvnw -B -ntp -pl '!e2e-tests' install -Dmaven.test.skip=true -Dspotless.check.skip=true
+      - name: Uçtan uca testler
+        run: ./mvnw -B -ntp -pl e2e-tests verify -Dspotless.check.skip=true
+      - name: Raporları ve servis loglarını sakla
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-raporlari-e2e
+          path: |
+            e2e-tests/target/failsafe-reports/
+            e2e-tests/target/*.log
+          if-no-files-found: ignore
+
   # Atlanan iş sorun değildir; düşen ya da iptal edilen iş kırmızıdır.
   ci:
-    needs: [changes, lint, test, coverage-baseline, coverage-comment]
+    needs: [changes, lint, test, coverage-baseline, coverage-comment, e2e]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
