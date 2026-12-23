@@ -928,11 +928,11 @@ PR'ı inceleyen kişi, kodu kendi makinesinde çalıştırmadan üç soruya ceva
 |---|---|---|
 | Lint | hep | hep |
 | Servis testleri ve coverage | yalnızca etkilenen servisler | beşi de |
-| Docker imajları | yalnızca etkilenen servisler | beşi de |
+| Docker imajları | yalnızca etkilenen servisler, yalnızca derlenir | beşi de; testler geçince GHCR'a gönderilir |
 | Uçtan uca testler | çalışmaz | hep |
 | Coverage yorumu | en az bir servis test edildiyse | yok; sonuç sonraki PR'lar için saklanır |
 
-İşler birbirini beklemeden paralel çalışır; her servisin testi ayrı bir makinededir. Yalnızca coverage yorumu testleri bekler. PR'a yeni commit gelince eski çalışma iptal edilir; `main`'deki çalışma iptal edilmez.
+İşler birbirini beklemeden paralel çalışır; her servisin testi ayrı bir makinededir. İki istisna vardır: coverage yorumu testleri, imaj gönderimi bütün testleri (uçtan uca dahil) bekler. PR'a yeni commit gelince eski çalışma iptal edilir; `main`'deki çalışma iptal edilmez.
 
 `main`'de beş servisin de test edilmesinin iki nedeni var: her PR'ın karşılaştırılacağı tam bir coverage tablosu gerekir ve ayrı ayrı yeşil olan iki PR birleşince bozulabilir.
 
@@ -953,7 +953,8 @@ Son satır bilinçlidir: yeni bir klasör unutulursa fazla test çalışır, eks
 
 - **Lint:** `./mvnw spotless:check`, artı `e2e-tests`'in derlenmesi. Uçtan uca testler PR'da çalışmadığı için en azından derlendikleri burada görülür.
 - **Test:** servis başına `./mvnw -pl <servis> verify`; birim ve entegrasyon testleri birlikte. Testler Docker'ı runner'ın kendisinden kullanır.
-- **Docker imajı:** `docker compose build <servisler>`. İmaj yalnızca derlenir, bir yere **gönderilmez**.
+- **Docker imajı:** `docker buildx bake`, servis tanımlarını `compose.yaml`'dan okur; Maven derlemesi bütün servisler için bir kez çalışır. PR'da imaj yalnızca derlenir. `main`'de `ghcr.io/huseyinbabal/banking-demo/<servis>` adıyla, commit SHA'sı ve `latest` etiketiyle gönderilir. Bir test düşerse hiçbir imaj gönderilmez.
+- **Mimari:** Gönderilen imajlar `linux/amd64` ve `linux/arm64` içerir; GitHub makineleri amd64, geliştirici Mac'leri arm64'tür. Jar mimariden bağımsız olduğu için yalnızca son katman iki kez hazırlanır.
 - **Uçtan uca:** `./mvnw -pl e2e-tests -am verify`, diğer modüllerin testleri tekrar edilmeden.
 - **Sonuç (`ci`):** bütün işlerin sonucunu tek kontrolde toplar. Bir iş düşerse ya da iptal olursa kırmızıdır, gerekmediği için atlananlar sorun sayılmaz. `main`'e birleştirmek için yalnızca bu kontrol zorunludur; servis testleri her PR'da çalışmadığı için tek tek zorunlu yapılamaz.
 
@@ -997,7 +998,7 @@ PR'a tek yorum yazılır, sonraki commit'lerde **aynı yorum güncellenir**:
 Depo herkese açıktır, PR'ı herkes açabilir.
 
 - İş akışı `pull_request` olayıyla çalışır. `pull_request_target` **kullanılmaz**: dışarıdan gelen kodu yazma yetkisiyle çalıştırırdı.
-- Varsayılan yetki yalnızca okumadır; `pull-requests: write` tek işe, yorumu yazana verilir.
+- Varsayılan yetki yalnızca okumadır; `pull-requests: write` yalnızca yorumu yazan işe, `packages: write` yalnızca `main`'de imaj gönderen işe verilir. GHCR'a GitHub'ın kendi geçici token'ıyla girilir.
 - Fork'tan gelen PR'da GitHub yazma yetkisi vermez, yorum yazılamaz. Tablo o durumda çalışma özetinde görünür ve iş kırmızı olmaz.
 - Karşılaştırma yalnızca bu deponun `main` dalının ürettiği sonuçla yapılır; bir PR'ın aynı adla yüklediği dosya kullanılmaz.
 - Yalnızca `actions/*` ve `docker/*` action'ları kullanılır, sürümleri commit SHA'sına sabitlenir. Yorum ve tablo için dışarıdan action alınmaz. Gizli bilgi gerekmez.
@@ -1007,6 +1008,7 @@ Depo herkese açıktır, PR'ı herkes açabilir.
 | Parça | Sürüm |
 |---|---|
 | `org.jacoco:jacoco-maven-plugin` | 0.8.16 (yeni bağımlılık, yalnızca derlemede) |
+| `docker/setup-buildx-action`, `setup-qemu-action`, `login-action`, `bake-action` | v4, v4, v4, v7 |
 | `actions/checkout`, `setup-java`, `upload-artifact`, `download-artifact` | v7, v6, v7, v8 |
 | Runner | `ubuntu-24.04`; herkese açık depoda 4 CPU, 16 GB ve ücretsiz |
 
@@ -1015,6 +1017,7 @@ Depo herkese açıktır, PR'ı herkes açabilir.
 .github/scripts/                  etkilenen servisler ve coverage tablosu; Python, ek paket yok
 .github/scripts/tests/            bu iki betiğin birim testleri; lint işinde çalışır
 pom.xml                           coverage profili
+Dockerfile                        derleme katmanı makinenin kendi mimarisinde çalışır
 ```
 
 ```bash
@@ -1033,25 +1036,29 @@ python3 -m unittest discover .github/scripts/tests
 - **AC-75** Tablodaki değişim, PR ile `main` değerlerinin farkıdır. Karşılaştırma yoksa sıfır değil `—` yazar.
 - **AC-76** Yazma yetkisi olmayan PR'da işler çalışır, tablo çalışma özetine yazılır, `ci` yetki yüzünden kırmızı olmaz.
 - **AC-77** `ci` kontrolü kırmızıyken ya da bitmemişken PR `main`'e birleştirilemez.
+- **AC-78** `main`'e birleşmede bütün testler yeşilse beş servisin imajı GHCR'da o commit'in SHA'sı ve `latest` ile bulunur; bir test düşerse `latest` değişmez. PR'dan imaj gönderilmez.
+- **AC-79** Aynı imaj etiketi hem amd64 hem arm64 makinede çalışır.
 
 **Test düzeyi:** Dosyadan servis bulma ve tablo üretme betikleri birim testiyle sınanır. AC-69, AC-71, AC-73 ve AC-74 gerçek PR'larda gözle doğrulanır; iş akışı yerelde çalıştırılamaz. AC-76 için fork gerekir, denenemezse PR'da açıkça yazılır.
 
 ### 20.8 Riskler
 
 - **Uçtan uca hata birleştikten sonra görülür.** Servislerin arasını bozan ya da uçtan uca testin kendisini değiştiren bir PR yeşil görünüp `main`'i kırabilir. `main` kırılınca GitHub yalnızca birleştirene haber verir, başka alarm yoktur.
+- **İmajlar ilk gönderimde kapalıdır.** GHCR yeni paketi özel açar, deponun görünürlüğünü almaz. Herkesin çekebilmesi için depo sahibi beş paketi elle açar; açılan paket geri kapatılamaz.
 - **Zamana duyarlı testler.** Bazı testler sürelere dayanıyor ve GitHub makineleri farklı hızda; ilk çalışmalarda yerelde görülmeyen düşüşler çıkabilir. Çözüm testi düzeltmektir, otomatik tekrar açılmaz.
 - **İndirme sınırları.** Her iş imajları Docker Hub'dan yeniden indirir; sınıra takılırsa iş hatasız kodda da düşer ve kontrol zorunlu olduğu için birleştirmeyi bekletir.
 
 ### 20.9 Sınırlar
 
 - **Her zaman:** Yeni servis eklenince (`stock`) 20.2'deki listeye ve test listesine ekle.
-- **Önce sor:** İmajı bir kayıt sunucusuna göndermek, coverage eşiği koymak, birleştirme kuralını değiştirmek, yeni bir action kullanmak.
+- **Önce sor:** İmajı GHCR dışında bir yere ya da PR'dan göndermek, coverage eşiği koymak, birleştirme kuralını değiştirmek, yeni bir action kullanmak.
 - **Asla:** `pull_request_target` ile PR kodu çalıştırma. Düşen testi CI'da atlayarak geçirme.
 
-Kapsam dışı: yayınlama ve dağıtım, imaj güvenlik taraması, bağımlılık güncelleme botu, `contracts/` için Redocly denetimi.
+Kapsam dışı: dağıtım, `compose.yaml`'ın GHCR imajlarını kullanması, eski imajların silinmesi, imaj güvenlik taraması, bağımlılık güncelleme botu, `contracts/` için Redocly denetimi.
 
 ### 20.10 Karara bağlanan sorular
 
 1. **Lint yalnızca Spotless'tır.**
 2. **Uçtan uca testler yalnızca `main`'de çalışır**, `e2e-tests/` ya da `debezium/` değişen PR'da da çalışmaz. PR'da yalnızca derlendikleri denetlenir.
 3. **`ci` kontrolü birleştirme için zorunludur.** Kural en son, iş akışı birkaç PR'da sorunsuz çalıştıktan sonra depo ayarından açılır; önce açılsaydı `ci` işi `main`'de henüz yokken bütün PR'lar beklerdi.
+4. **İmajlar GHCR'dadır.** Yalnızca `main`'den ve testler geçtikten sonra gönderilir; `latest` her zaman sınanmış bir commit'tir.
