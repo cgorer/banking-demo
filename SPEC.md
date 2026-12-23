@@ -481,7 +481,7 @@ Aksi yazmıyorsa başlangıç: bakiye 1.000,00, bloke 0, havale tutarı 100,00. 
 
 ## 17. Karara bağlanan sorular
 
-V1 için açık soru yok; 18. bölümün kararları 18.8'dedir. 2026-12-22'de onaylananlar:
+V1 için açık soru yok; 18. bölümün kararları 18.8'de, 19. bölümünkiler 19.8'dedir. 2026-12-22'de onaylananlar:
 
 1. Bildirim başarısız havalede de gider.
 2. Timeout'tan sonra karşı banka ne kadar geç dönerse dönsün, sorgu `404` alırsa ödeme aynı kimlikle yeniden gönderilir; süre sınırı yoktur.
@@ -672,3 +672,238 @@ Kapsam dışı: gerçek SMS ya da e-posta, `notification`'dan `transfer`'e geri 
 1. **Reddedilen ve başarısız havaleler de olay üretir**; yalnızca onaylananlar gitseydi müşteri reddi öğrenemezdi.
 2. **`notificationStatus` API'den kalkar** (18.3.5).
 3. **Olaylar yalnızca `transfer-db`'den gelir.** Havalenin sonucunu yalnızca `transfer` bilir; `fast-gateway` karşı bankayı temsil eder.
+
+## 19. Değişiklik: Servisler arası iletişimin gRPC olması
+
+Durum: onaylandı (2026-12-23), henüz uygulanmadı.
+
+Bu bölüm 1-18'i ve `SPEC-temporal.md`'yi değiştirir. Çelişirlerse bu bölüm geçerlidir; burada yazmayan her şey oradaki gibidir.
+
+### 19.1 Amaç
+
+Müşteri `transfer` ile REST üzerinden konuşmaya devam eder. `transfer`'in `account`, `fraud` ve `fast-gateway`'e yaptığı çağrılar gRPC olur.
+
+Kazanç: sözleşme koddan ayrı bir belge olmaktan çıkar; istemci ve sunucu kodu aynı `.proto` dosyasından üretilir, uymayan kod derlenmez. İş reddi ile teknik hata ayrı yerlerde taşınır. Hız bir gerekçe değildir; ölçülmedi.
+
+K1-K4, saga adımları, deneme sayıları ve beklemeler (4.4) **değişmez**.
+
+### 19.2 Kapsam
+
+```mermaid
+flowchart LR
+    M([Müşteri]) -->|REST| T[transfer]
+    T -->|gRPC| A[account]
+    T -->|gRPC| F[fraud]
+    T -->|gRPC| G[fast-gateway]
+    T -.->|outbox, Debezium, Kafka| N[notification]
+    O([İnsan ve testler]) -->|REST| A
+    O -->|REST| G
+```
+
+| İletişim | Bugün | Yeni |
+|---|---|---|
+| Müşteri → `transfer` (`/transfers`) | REST | **REST, değişmez** |
+| `transfer` → `account`: bloke, capture, release | REST | gRPC |
+| `transfer` → `fraud`: kontrol | REST | gRPC |
+| `transfer` → `fast-gateway`: ödeme, sorgu | REST | gRPC |
+| `transfer` → `notification` | Kafka (18. bölüm) | Kafka, değişmez |
+| `GET /accounts/{iban}`, `PUT /simulator/behaviors/{receiverIban}` | REST | REST; başka servis çağırmaz, insan ve testler kullanır |
+| `/actuator/health` | HTTP | HTTP |
+
+gRPC'ye geçen REST uçları geçiş bitince silinir; aynı iş için iki giriş kalmaz.
+
+### 19.3 Yeni davranış
+
+#### 19.3.1 Sözleşme
+
+`contracts/` altında `account.proto`, `fraud.proto` ve `fast_gateway.proto` bulunur. Her servis ihtiyacı olan dosyadan **kendi** kodunu üretir; ortak Java modülü yine yoktur. Üretilen kod depoya girmez.
+
+```protobuf
+syntax = "proto3";
+
+package bank.account.v1;
+
+option java_multiple_files = true;
+option java_package = "com.bank.account.v1";
+
+service HoldService {
+  rpc PlaceHold(PlaceHoldRequest) returns (PlaceHoldResponse);
+  rpc CaptureHold(CaptureHoldRequest) returns (CaptureHoldResponse);
+  rpc ReleaseHold(ReleaseHoldRequest) returns (ReleaseHoldResponse);
+}
+
+message PlaceHoldRequest {
+  string transfer_id = 1;  // UUID
+  string iban = 2;
+  string amount = 3;       // "100.00"; tam iki ondalık
+}
+
+message PlaceHoldResponse {
+  oneof result {
+    Placed placed = 1;
+    Rejection rejection = 2;
+  }
+
+  message Placed {}
+
+  enum Rejection {
+    REJECTION_UNSPECIFIED = 0;
+    INSUFFICIENT_FUNDS = 1;
+    ACCOUNT_NOT_FOUND = 2;
+  }
+}
+// Capture ve release aynı düzendedir.
+```
+
+| Servis | Metot | İş sonucu |
+|---|---|---|
+| `HoldService` | `PlaceHold` | kondu; `INSUFFICIENT_FUNDS`, `ACCOUNT_NOT_FOUND` |
+| | `CaptureHold`, `ReleaseHold` | yapıldı |
+| `FraudService` | `CheckTransfer` | onay; `FRAUD_LIMIT_EXCEEDED`, `FRAUD_BLACKLISTED` |
+| `PaymentService` | `SendPayment` | kabul; `RECEIVER_ACCOUNT_CLOSED`, `FAST_REJECTED` |
+| | `GetPayment` | kabul, ret (nedeniyle) ya da **kayıtlı değil** |
+
+- Tutar metindir; `double` ve `float` kullanılmaz.
+- Boş `oneof` ve `UNSPECIFIED` geçerli sonuç sayılmaz, çağıran `UNKNOWN` görür. Yeni eklenen, istemcinin tanımadığı bir ret kodu da böyledir.
+- Alan numarası değiştirilmez ve silinen numara yeniden kullanılmaz (`reserved`).
+
+#### 19.3.2 Sonuç ve hata nerede taşınır
+
+**Kural:** İş sonucu (ret dahil) başarılı cevabın içindedir. gRPC hata kodu yalnızca iş yapılamadığında kullanılır.
+
+Bunun nedeni, bazı gRPC hata kodlarını servis değil **kütüphanenin kendisi** üretebilmesidir. Ret hata koduyla taşınsaydı, kütüphanenin ürettiği bir hata karşı bankanın reddi sanılıp bloke yanlışlıkla kaldırılabilirdi.
+
+Servisin bilerek döndüğü hata, `google.rpc.ErrorInfo` ayrıntısı taşır (`domain`: `bank.account` gibi, `reason`: aşağıdaki kod). Ayrıntısı olmayan hata servisten gelmiş sayılmaz.
+
+| Durum | Bugün | gRPC |
+|---|---|---|
+| İş reddi | `422` + kod | `OK`, cevapta ret kodu |
+| Ödeme sorgusunda kayıt yok | `404 PAYMENT_NOT_FOUND` | `OK`, "kayıtlı değil" |
+| Geçersiz istek | `400 INVALID_REQUEST` | `INVALID_ARGUMENT` + `INVALID_REQUEST` |
+| Capture'da bloke yok | `404 HOLD_NOT_FOUND` | `NOT_FOUND` + `HOLD_NOT_FOUND` |
+| Aynı kimlik, farklı içerik | `409 IDEMPOTENCY_CONFLICT` | `FAILED_PRECONDITION` + `IDEMPOTENCY_CONFLICT` |
+| Bloke durumu uygun değil | `409 HOLD_ALREADY_RELEASED` vb. | `FAILED_PRECONDITION` + aynı kod |
+| Veritabanına hiç bağlanılamadı | `503 TEMPORARILY_UNAVAILABLE` | `UNAVAILABLE` + `TEMPORARILY_UNAVAILABLE` |
+| Beklenmeyen hata | `500` | `INTERNAL`, ayrıntısız; iç bilgi sızdırmaz |
+
+#### 19.3.3 Cevapların sınıflandırılması (4.1'in yerine)
+
+`transfer` sırayla bakar, ilk uyan geçerlidir:
+
+| # | Ne geldi | Sınıf |
+|---|---|---|
+| 1 | `OK`, başarı sonucu | `SUCCESS` |
+| 2 | `OK`, tanınan ret kodu | `REJECTED` |
+| 3 | `UNAVAILABLE` + `TEMPORARILY_UNAVAILABLE` ayrıntısı | `NOT_PROCESSED` |
+| 4 | Ayrıntısı olan `INVALID_ARGUMENT`, `NOT_FOUND`, `FAILED_PRECONDITION` | `REJECTED`; bugünkü `400`, `404`, `409` ile aynı işlenir |
+| 5 | Bağlantı **hiç kurulamadı**: `UNAVAILABLE` ve neden zincirinde `ConnectException` | `NOT_PROCESSED` |
+| 6 | Diğer her şey: `DEADLINE_EXCEEDED`, `CANCELLED`, `INTERNAL`, ayrıntısız `UNAVAILABLE`, `UNIMPLEMENTED`, tanınmayan cevap | `UNKNOWN` |
+
+`UNAVAILABLE` tek başına **hiçbir şey kanıtlamaz**. grpc-java 1.84.1 ile gerçek bağlantılar üzerinde ölçüldü (2026-12-23):
+
+| Durum | Kod | Nedeninde `ConnectException` | İstek işlendi mi? |
+|---|---|---|---|
+| Port kapalı | `UNAVAILABLE` | var | hayır |
+| Adres cevap vermiyor, 1 sn | `UNAVAILABLE` | var | hayır |
+| İstek işlendi, sonra bağlantı koptu | `UNAVAILABLE` | **yok** | **evet** |
+| Cevap süresi doldu | `DEADLINE_EXCEEDED` | yok | **evet** |
+| Sunucu çağrı sırasında kapandı | `CANCELLED` | yok | **evet** |
+
+Yanlış sınıflandırmanın iki yönü eşit değildir. `NOT_PROCESSED`'i `UNKNOWN` saymak havaleyi yavaşlatır; tersi K1'i bozar. Bu yüzden şüphede `UNKNOWN` seçilir.
+
+#### 19.3.4 İstemci
+
+- **Süreler** 4.4'teki gibidir: bağlantı 1 sn; cevap 2 sn, FAST'te 5 sn. gRPC'nin deadline'ı bağlantıyı da kapsar, bu yüzden bağlantı ve cevap süresinin toplamıdır (3 ve 6 sn). Her çağrıda deadline zorunludur; gRPC'nin varsayılanı sınırsız beklemektir.
+- **Otomatik tekrar kapalıdır** (`disableRetry`). gRPC bazı çağrıları kendiliğinden yeniden gönderir; her deneme Temporal geçmişinde görünmelidir.
+- **Yeniden bağlanma:** Kopan kanal giderek uzayan aralıklarla bağlanmayı dener ve arada gelen çağrıları hemen reddeder. Düzelen servis bu yüzden geç fark edilebilir, FAST'in 5 denemesi boşa gidebilir. İstemci, kanal hata durumundaysa çağrıdan önce beklemeyi sıfırlar (`resetConnectBackoff`).
+- **Birden çok örnek:** Kanal `dns:///` adresiyle ve `round_robin` ile açılır. gRPC'nin varsayılanı bütün çağrıları tek bağlantıdan, yani tek örneğe gönderir; `account` üç örneğe çıkınca (`SPEC-hisse.md` 4.5) yük dağılmazdı.
+
+#### 19.3.5 Sunucu
+
+- gRPC kendi portundan yayınlanır, HTTP portu sağlık ve kalan REST uçları için durur:
+
+| Servis | HTTP | gRPC |
+|---|---|---|
+| `account` | 8182 | 9182 |
+| `fraud` | 8282 | 9282 |
+| `fast-gateway` | 8382 | 9382 |
+
+- İş mantığı değişmez: gRPC sınıfları, bugünkü controller'lar gibi var olan servis sınıflarını çağırır. Idempotency, bloke tablosu (5.3) ve doğrulama kuralları aynıdır.
+- `ACCEPT_NO_RESPONSE` ve `DROP_NO_RESPONSE` modlarında çağrı thread tutmadan cevapsız bırakılır. `UNAVAILABLE` modu, `TEMPORARILY_UNAVAILABLE` ayrıntılı hata döner.
+- Reflection açıktır; `grpcurl` ile `.proto` dosyası vermeden çağrı yapılabilir. Portlar yalnızca 127.0.0.1'e açılır, TLS ve kimlik doğrulama REST'teki gibi yoktur.
+
+#### 19.3.6 Süren havaleler ve geçiş
+
+- Workflow kodu ve adımları **değişmez**, `getVersion` gerekmez. Activity sonucunun (`StepResult`) Temporal'daki biçimi korunur: ret bugünkü durum sayılarıyla (`422`, `409` vb.) yazılmaya devam eder. `v1-*` ve `v2-*` geçmişleri değişmeden oynatılır.
+- Geçiş servis servis yapılır: önce katılımcı gRPC'yi REST'in **yanında** açar, sonra `transfer` o servise gRPC ile gider, en son REST ucu silinir. Her adımda sistem çalışır durumdadır.
+
+### 19.4 Teknoloji ve yapı
+
+| Parça | Sürüm | Not |
+|---|---|---|
+| `spring-boot-starter-grpc-server` / `-client` | Spring Boot 4.1.2 yönetir | Spring gRPC 1.1.2, grpc-java 1.84.1, Netty |
+| `io.github.ascopes:protobuf-maven-plugin` | 5.1.11, Spring Boot yönetir | `contracts/`'tan kod üretir; `protoc`'u kendisi indirir |
+
+`ErrorInfo` için gereken `proto-google-common-protos` doğrudan ya da dolaylı bağımlılık olarak gelir. WireMock'un başka kullanıcısı kalmazsa kaldırılır.
+
+```text
+contracts/account.proto, fraud.proto, fast_gateway.proto    yeni
+contracts/account.yaml          hesap sorgusu ve health kalır
+contracts/fast-gateway.yaml     simülatör ucu ve health kalır
+contracts/fraud.yaml            yalnızca health kalır
+account/ fraud/ fast-gateway/   grpc/ paketi eklenir, taşınan controller'lar silinir
+transfer/.../client/            ParticipantHttp yerine gRPC istemcisi, yeni sınıflandırma
+compose.yaml                    gRPC portları ve adresleri
+```
+
+Derleme, test ve Compose komutları değişmez. Elle denemek için (`grpcurl` kurulu olmalıdır):
+
+```bash
+grpcurl -plaintext -d '{"transfer_id":"7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34"}' \
+  localhost:9382 bank.fastgateway.v1.PaymentService/GetPayment
+```
+
+### 19.5 Başarı kriterleri
+
+Var olan bütün kriterler yeşil kalır; hata senaryoları gRPC karşılıklarıyla sınanır. Değişen:
+
+- **AC-28** Üç gRPC katılımcısı için geçerlidir.
+- **AC-38** Olaylar ve kalan REST uçları şemayla doğrulanır. gRPC'nin biçimini üretilen kod, içerik kurallarını (IBAN, tutar, UUID) katılımcı testleri korur.
+
+Yeniler:
+
+- **AC-61** Bir havale boyunca `transfer`'den katılımcılara HTTP/REST isteği gitmez; taşınan REST uçları `404` döner. `/transfers` sözleşmesi bu değişiklikten etkilenmez.
+- **AC-62** 19.3.3'teki altı satırın her biri **gerçek ağ bağlantısıyla** sınanır; bellek içi gRPC taşıması bu hataları üretmez.
+- **AC-63** Karşı banka ödemeyi kaydettikten sonra bağlantı koparsa havale belirsiz sayılır: bloke kalkmaz, önce sorgu yapılır, tek ödemeyle `COMPLETED` olur.
+- **AC-64** FAST kapalıyken gönderilen havale 5 denemeden sonra `FAST_UNAVAILABLE` olur ve bloke kalkar; "bağlanılamadı" belirsizlik sayılmaz.
+- **AC-65** Katılımcı 1 dakika kapalı kalıp açılınca sonraki ilk deneme ona ulaşır.
+- **AC-66** İki `account` örneği varken çağrılar ikisine de dağılır.
+- **AC-67** Kütüphanenin ürettiği hiçbir hata ret sayılmaz: ayrıntısız her gRPC hata kodu için FAST adımında release çağrılmaz.
+- **AC-68** `v1-*` ve `v2-*` geçmişleri değişmeden oynatılır; REST'li sürümle başlamış bir havale gRPC'li sürümle tamamlanır.
+
+**Test düzeyi:** Katılımcı testleri gerçek gRPC portuna bağlanır. `transfer` testlerinde WireMock'un yerini, istendiğinde bağlantıyı koparabilen sahte bir gRPC sunucusu alır.
+
+### 19.6 Riskler
+
+- **Sınıflandırma kütüphanenin iç davranışına dayanır.** `ConnectException` nedeni belgelenmiş bir söz değildir; grpc-java sürümü değişince farklı olabilir. AC-62 bunu her derlemede sınar. Neden kaybolursa sonuç `UNKNOWN` olur, para güvendedir ama AC-64 düşer.
+- **Elle deneme zorlaşır.** Bloke, fraud ve ödeme artık `curl` ile çağrılamaz. Tarayıcı ve genel HTTP araçları da göremez.
+- **Yeni örnekler geç fark edilir.** İstemci DNS'e yalnızca bağlantı sorunlarında yeniden bakar; sonradan eklenen `account` örneği hemen yük almayabilir. Aşama 6'da örnek sayısı baştan sabittir.
+- **Test değişikliği büyüktür.** Üretim kodu görece küçüktür, ama `transfer`'in bütün hata testleri WireMock'a dayanıyor.
+
+### 19.7 Sınırlar
+
+15. bölüme ekler:
+
+- **Her zaman:** `.proto` dosyasını koddan önce değiştir. Her çağrıya deadline ver.
+- **Önce sor:** Var olan bir alanın anlamını ya da türünü değiştirmek.
+- **Asla:** İş reddini gRPC hata koduyla taşıma. `UNAVAILABLE` kodunu tek başına "işlenmedi" sayma. gRPC'nin otomatik tekrarını açma.
+
+Kapsam dışı: müşteri API'sinin gRPC olması, streaming, TLS/mTLS, service mesh ve L7 yük dengeleyici, gRPC-Gateway, `buf` ile uyumluluk denetimi.
+
+**`SPEC-hisse.md`'ye etkisi:** `stock` servisinin emir ve sorgu uçları baştan gRPC yazılır (gRPC portu 9582), simülatör ayarı REST kalır. Bu değişiklik bu yüzden Aşama 6'dan önce yapılmalıdır; #44, #45, #46, #48 ve #49 planlamada güncellenir. #43 (`account` üç örnek) AC-66'nın üstüne kurulur.
+
+### 19.8 Karara bağlanan sorular
+
+1. **`notification` Kafka'da kalır.** gRPC'ye alınsaydı 18. bölümle kazanılan bağımsızlık kaybolurdu.
+2. **Hesap sorgusu ve simülatör ayarı REST kalır.** Bunları servisler değil, insan ve testler çağırır.
+3. **Sıra:** önce bu değişiklik, sonra 18. bölümün kalanı (#61, #63, #64), sonra hisse alımı.

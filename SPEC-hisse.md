@@ -73,12 +73,12 @@ Uyulacak kurallar:
 
 ### 4.1 `stock` servisi (8582)
 
-Diğer katılımcılar gibi kendi PostgreSQL'i vardır, kimseyi çağırmaz. FAST gateway gibi bir simülatördür.
+Diğer katılımcılar gibi kendi PostgreSQL'i vardır, kimseyi çağırmaz. FAST gateway gibi bir simülatördür. Emir ve sorgu gRPC'dir (port 9582), simülatör ayarı REST'tir; hata ve sonuç kuralları `SPEC.md` 19.3'teki gibidir.
 
 | Uç | Davranış |
 |---|---|
-| `PUT /orders/{orderId}` | Emri gerçekleştirir ya da reddeder; kararı saklar. Aynı kimlik aynı kararı döner, farklı içerik `409`. |
-| `GET /orders/{orderId}` | Kararı döner; kayıt yoksa `404`. |
+| gRPC `OrderService/PlaceOrder` | Emri gerçekleştirir ya da reddeder; kararı saklar. Aynı kimlik aynı kararı döner, farklı içerik `IDEMPOTENCY_CONFLICT`. |
+| gRPC `OrderService/GetOrder` | Kararı ya da "kayıtlı değil" döner. |
 | `PUT /simulator/behaviors/{symbol}` | FAST simülatörüyle aynı beş mod. |
 
 ### 4.2 Orchestrator
@@ -102,7 +102,7 @@ Tekrar denemeleri, belirsizlikte "önce sor", 10. denemede uyarı ve inceleme ku
 
 ### 4.3 `account`
 
-Üretim kodu ve sözleşme değişmez. `/holds/{transferId}` hisse emrinde `orderId` ile çağrılır; ikisi de UUID'dir ve çakışmaz.
+Üretim kodu ve sözleşme değişmez. `HoldService` hisse emrinde `transfer_id` alanına `orderId` yazılarak çağrılır; ikisi de UUID'dir ve çakışmaz.
 
 ### 4.4 `notification`
 
@@ -112,7 +112,7 @@ Bugünkü sözleşme `receiverIban` ister; hisse emrinde alıcı yoktur. Hisse s
 
 `transfer` Compose'da üç örnekle çalışır, portları 8082-8084'tür. Örnekler aynı veritabanını ve aynı Temporal'ı kullanır; aralarında kilit yoktur.
 
-`account` da üç örnekle çalışır ve tek `account-db`'yi paylaşır. Orchestrator'ın istekleri üç örneğe dağılmalıdır; tek örneğe yapışan bağlantılar doğruluğu bozmaz ama testi anlamsızlaştırır.
+`account` da üç örnekle çalışır ve tek `account-db`'yi paylaşır. Orchestrator'ın çağrıları üç örneğe `round_robin` ile dağılır (`SPEC.md` 19.3.4); tek örneğe yapışan bağlantılar doğruluğu bozmaz ama testi anlamsızlaştırır.
 
 ## 5. Başarı kriterleri
 
