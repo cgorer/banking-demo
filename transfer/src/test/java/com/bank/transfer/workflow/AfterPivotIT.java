@@ -5,13 +5,13 @@ import static com.bank.transfer.workflow.FakeParticipants.FRAUD_CHECK;
 import static com.bank.transfer.workflow.FakeParticipants.HOLD;
 import static com.bank.transfer.workflow.FakeParticipants.PAYMENT;
 import static com.bank.transfer.workflow.FakeParticipants.RELEASE;
+import static com.bank.transfer.workflow.FakeParticipants.fails;
+import static com.bank.transfer.workflow.FakeParticipants.losesTheAnswer;
 import static com.bank.transfer.workflow.FakeParticipants.problem;
-import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.bank.transfer.domain.FailureCode;
-import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
-import com.github.tomakehurst.wiremock.http.Fault;
+import io.grpc.Status;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -25,14 +25,11 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 @ExtendWith(OutputCaptureExtension.class)
 class AfterPivotIT extends WorkflowScenario {
 
-  private static final ResponseDefinitionBuilder UNAVAILABLE =
-      problem(503, "TEMPORARILY_UNAVAILABLE");
-
   @Autowired TransferRecordActivities transferRecord;
 
   @Test
   void ac21_captureIsRepeatedWhenItsAnswerIsLost() {
-    PARTICIPANTS.answerFirst(CAPTURE, aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER));
+    PARTICIPANTS.answerFirst(CAPTURE, losesTheAnswer());
 
     var id = run(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED);
 
@@ -43,7 +40,7 @@ class AfterPivotIT extends WorkflowScenario {
 
   @Test
   void ac22_refusedCaptureIsLeftForReview(CapturedOutput output) {
-    PARTICIPANTS.answer(CAPTURE, problem(409, "HOLD_ALREADY_RELEASED"));
+    PARTICIPANTS.answer(CAPTURE, fails(Status.Code.FAILED_PRECONDITION, "HOLD_ALREADY_RELEASED"));
 
     var id = run(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_FAILED);
 
@@ -57,7 +54,7 @@ class AfterPivotIT extends WorkflowScenario {
   @Test
   void ac23_customerSeesTheRejectionOnlyAfterTheDelayedRelease() {
     PARTICIPANTS.answer(PAYMENT, problem(422, "FAST_REJECTED"));
-    PARTICIPANTS.answerFirst(RELEASE, UNAVAILABLE);
+    PARTICIPANTS.answerFirst(RELEASE, fails(Status.Code.UNAVAILABLE, "TEMPORARILY_UNAVAILABLE"));
     var statusDuringRelease = statusDuring(RELEASE);
 
     var id = run(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED);

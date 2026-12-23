@@ -72,7 +72,7 @@ public final class FakeGrpcServer implements AutoCloseable {
   /**
    * @param reset {@code true} ise bağlantı RST ile, değilse FIN ile kopar
    */
-  void breakConnections(boolean reset) {
+  public void breakConnections(boolean reset) {
     for (var socket : connections) {
       try {
         if (reset) {

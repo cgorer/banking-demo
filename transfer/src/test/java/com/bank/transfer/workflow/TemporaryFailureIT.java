@@ -5,11 +5,11 @@ import static com.bank.transfer.workflow.FakeParticipants.FRAUD_CHECK;
 import static com.bank.transfer.workflow.FakeParticipants.HOLD;
 import static com.bank.transfer.workflow.FakeParticipants.PAYMENT;
 import static com.bank.transfer.workflow.FakeParticipants.RELEASE;
-import static com.bank.transfer.workflow.FakeParticipants.fraudFails;
+import static com.bank.transfer.workflow.FakeParticipants.fails;
 import static com.bank.transfer.workflow.FakeParticipants.problem;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
+import com.bank.transfer.workflow.FakeParticipants.GrpcAnswer;
 import io.grpc.Status;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import java.util.UUID;
@@ -21,13 +21,12 @@ import org.junit.jupiter.api.Test;
  */
 class TemporaryFailureIT extends WorkflowScenario {
 
-  private static final ResponseDefinitionBuilder UNAVAILABLE =
-      problem(503, "TEMPORARILY_UNAVAILABLE");
+  private static final GrpcAnswer<?> UNAVAILABLE =
+      fails(Status.Code.UNAVAILABLE, "TEMPORARILY_UNAVAILABLE");
 
   @Test
   void ac08_transferCompletesAfterFraudRecovers() {
-    var unavailable = fraudFails(Status.Code.UNAVAILABLE, "TEMPORARILY_UNAVAILABLE");
-    PARTICIPANTS.answerFraudFirst(unavailable, unavailable);
+    PARTICIPANTS.answerFirst(FRAUD_CHECK, UNAVAILABLE, UNAVAILABLE);
 
     var id = runToCompletion();
 
@@ -51,7 +50,7 @@ class TemporaryFailureIT extends WorkflowScenario {
 
   @Test
   void paymentIsSentAgainWhenItWasNotProcessed() {
-    PARTICIPANTS.answerFirst(PAYMENT, UNAVAILABLE);
+    PARTICIPANTS.answerFirst(PAYMENT, problem(503, "TEMPORARILY_UNAVAILABLE"));
 
     var id = runToCompletion();
 

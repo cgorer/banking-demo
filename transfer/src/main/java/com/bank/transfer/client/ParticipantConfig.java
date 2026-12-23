@@ -1,5 +1,6 @@
 package com.bank.transfer.client;
 
+import com.bank.transfer.client.ParticipantProperties.Endpoint;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
 import io.grpc.netty.shaded.io.netty.channel.ChannelOption;
 import java.net.http.HttpClient;
@@ -51,24 +52,33 @@ class ParticipantConfig {
     return new TransferIdInterceptor();
   }
 
-  /** Kanalın adresi {@code spring.grpc.client.channel.fraud.target}'dır; kanalı Spring kapatır. */
   @Bean
   FraudClient fraudClient(GrpcChannelFactory channels, ParticipantProperties properties) {
-    return new FraudClient(
-        new ParticipantGrpc(
-            channels.createChannel("fraud"),
-            "bank.fraud",
-            properties.connectTimeout(),
-            properties.fraud().responseTimeout()));
+    return new FraudClient(grpc(channels, "fraud", "bank.fraud", properties, properties.fraud()));
   }
 
   @Bean
-  AccountClient accountClient(HttpClient http, ParticipantProperties properties) {
-    return new AccountClient(new ParticipantHttp(http, properties.account()));
+  AccountClient accountClient(GrpcChannelFactory channels, ParticipantProperties properties) {
+    return new AccountClient(
+        grpc(channels, "account", "bank.account", properties, properties.account()));
   }
 
   @Bean
   FastGatewayClient fastGatewayClient(HttpClient http, ParticipantProperties properties) {
     return new FastGatewayClient(new ParticipantHttp(http, properties.fastGateway()));
+  }
+
+  /** Kanalın adresi {@code spring.grpc.client.channel.<ad>.target}'dır; kanalı Spring kapatır. */
+  private static ParticipantGrpc grpc(
+      GrpcChannelFactory channels,
+      String channel,
+      String errorDomain,
+      ParticipantProperties properties,
+      Endpoint endpoint) {
+    return new ParticipantGrpc(
+        channels.createChannel(channel),
+        errorDomain,
+        properties.connectTimeout(),
+        endpoint.responseTimeout());
   }
 }

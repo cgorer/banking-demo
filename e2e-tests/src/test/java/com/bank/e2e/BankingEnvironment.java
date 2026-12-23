@@ -66,6 +66,11 @@ final class BankingEnvironment {
                   .withStartupTimeout(Duration.ofMinutes(3)));
 
   final Service account = new Service("account", 8182);
+
+  /** Aynı veritabanını ve aynı DNS adını paylaşır; {@code transfer} ikisine de çağrı yapar. */
+  final GenericContainer<?> secondAccount =
+      application("account", 8182).dependsOn(account.application);
+
   final Service fraud = new Service("fraud", 8282);
   final Service fastGateway = new Service("fast-gateway", 8382);
   final Service notification = new Service("notification", 8482);
@@ -87,7 +92,7 @@ final class BankingEnvironment {
         .application
         .dependsOn(temporal)
         .withEnv("SPRING_TEMPORAL_CONNECTION_TARGET", "temporal:7233")
-        .withEnv("PARTICIPANTS_ACCOUNT_BASEURL", "http://account:8182")
+        .withEnv("SPRING_GRPC_CLIENT_CHANNEL_ACCOUNT_TARGET", "dns:///account:9182")
         .withEnv("SPRING_GRPC_CLIENT_CHANNEL_FRAUD_TARGET", "dns:///fraud:9282")
         .withEnv("PARTICIPANTS_FASTGATEWAY_BASEURL", "http://fast-gateway:8382");
     notification
@@ -96,7 +101,7 @@ final class BankingEnvironment {
         .withEnv("SPRING_KAFKA_BOOTSTRAP_SERVERS", "kafka:9092");
     Startables.deepStart(
             List.of(
-                account.application,
+                secondAccount,
                 fraud.application,
                 fastGateway.application,
                 notification.application,
@@ -238,6 +243,23 @@ final class BankingEnvironment {
   }
 
   /** Bir servis ve yalnızca onun kullandığı veritabanı. */
+  private GenericContainer<?> application(String name, int port) {
+    var application =
+        new GenericContainer<>("eclipse-temurin:25-jre-alpine")
+            .withNetwork(network)
+            .withNetworkAliases(name)
+            .withCopyFileToContainer(MountableFile.forHostPath(jarOf(name)), "/app.jar")
+            .withCommand("java", "-jar", "/app.jar")
+            .withEnv("SPRING_DATASOURCE_URL", "jdbc:postgresql://" + name + "-db:5432/" + name)
+            .withEnv("SPRING_DATASOURCE_USERNAME", name)
+            .withEnv("SPRING_DATASOURCE_PASSWORD", name)
+            .withExposedPorts(port)
+            .waitingFor(
+                Wait.forHttp("/actuator/health").withStartupTimeout(Duration.ofSeconds(90)));
+    publishOnFreePort(application, port);
+    return application;
+  }
+
   final class Service {
 
     private final int port;
@@ -253,21 +275,8 @@ final class BankingEnvironment {
               .withDatabaseName(name)
               .withUsername(name)
               .withPassword(name);
-      this.application =
-          new GenericContainer<>("eclipse-temurin:25-jre-alpine")
-              .withNetwork(network)
-              .withNetworkAliases(name)
-              .withCopyFileToContainer(MountableFile.forHostPath(jarOf(name)), "/app.jar")
-              .withCommand("java", "-jar", "/app.jar")
-              .withEnv("SPRING_DATASOURCE_URL", "jdbc:postgresql://" + name + "-db:5432/" + name)
-              .withEnv("SPRING_DATASOURCE_USERNAME", name)
-              .withEnv("SPRING_DATASOURCE_PASSWORD", name)
-              .withExposedPorts(port)
-              .dependsOn(database)
-              .waitingFor(
-                  Wait.forHttp("/actuator/health").withStartupTimeout(Duration.ofSeconds(90)));
+      this.application = application(name, port).dependsOn(database);
       publishOnFreePort(database, PostgreSQLContainer.POSTGRESQL_PORT);
-      publishOnFreePort(application, port);
     }
 
     Response get(String path) {
