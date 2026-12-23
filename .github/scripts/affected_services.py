@@ -8,7 +8,7 @@ Kullanım: git diff --name-only --no-renames -z A B | python3 affected_services.
 import json
 import sys
 
-SERVICES = ["account", "fast-gateway", "fraud", "notification", "transfer"]
+SERVICES = ["account", "fast-gateway", "fraud", "notification", "stock", "transfer"]
 
 # Hiçbir servis bunlara bakmaz. Hiçbir listede olmayan dosya bütün servisleri çalıştırır:
 # unutulan bir klasör fazla test demektir, eksik test değil.

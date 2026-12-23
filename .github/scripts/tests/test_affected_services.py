@@ -9,7 +9,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 from affected_services import SERVICES, to_build, to_test  # noqa: E402
 
-ALL = ["account", "fast-gateway", "fraud", "notification", "transfer"]
+ALL = ["account", "fast-gateway", "fraud", "notification", "stock", "transfer"]
 
 
 class AffectedServicesTest(unittest.TestCase):
@@ -63,7 +63,7 @@ class AffectedServicesTest(unittest.TestCase):
                 self.assertEqual(to_build([file]), [])
 
     def test_unknown_file_runs_everything(self):
-        for file in ["stock/pom.xml", "yeni.txt", "accounting/A.java", "docs/Dockerfile"]:
+        for file in ["loan/pom.xml", "yeni.txt", "accounting/A.java", "docs/Dockerfile"]:
             with self.subTest(file):
                 self.assertEqual(to_test([file, "SPEC.md"]), ALL)
                 self.assertEqual(to_build([file, "SPEC.md"]), ALL)
