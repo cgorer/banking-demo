@@ -473,7 +473,7 @@ Aksi yazmıyorsa başlangıç: bakiye 1.000,00, bloke 0, havale tutarı 100,00. 
 | Konu | Not |
 |---|---|
 | Circuit breaker, bulkhead, rate limit | İstek gereği. Tekrarlar yalnızca bekleme süreleriyle seyreltilir. |
-| Outbox / CDC, mesajlaşma | İstek gereği. Servisler yalnızca REST ile konuşur. |
+| Outbox / CDC, mesajlaşma | V1'de servisler yalnızca REST ile konuşur. Bildirim için 18. bölümle geliyor. |
 | Raporlama, kimlik doğrulama, Kubernetes | İstek gereği. Kimlik doğrulama olmadığından sistem dışarıya açılmamalıdır. |
 | Gerçek FAST entegrasyonu | İstek gereği. Gerçek karşı taraf, ödeme kimliğine göre tekilleştirme ve sorgulama sunmuyorsa 4.3 yeniden tasarlanmalıdır. |
 | `MANUAL_REVIEW` için operatör API'si | Kimlik doğrulama olmadan açılması güvenli değildir. |
@@ -481,8 +481,196 @@ Aksi yazmıyorsa başlangıç: bakiye 1.000,00, bloke 0, havale tutarı 100,00. 
 
 ## 17. Karara bağlanan sorular
 
-Açık soru yok. 2026-12-22'de onaylananlar:
+V1 için açık soru yok; 18. bölümün soruları 18.8'dedir. 2026-12-22'de onaylananlar:
 
 1. Bildirim başarısız havalede de gider.
 2. Timeout'tan sonra karşı banka ne kadar geç dönerse dönsün, sorgu `404` alırsa ödeme aynı kimlikle yeniden gönderilir; süre sınırı yoktur.
 3. `POST /transfers` hemen `202` döner, sonuç `GET /transfers/{transferId}` ile sorgulanır.
+
+## 18. Değişiklik: Bildirimin Kafka üzerinden gitmesi
+
+Durum: önerildi (2026-12-23), henüz uygulanmadı.
+
+Bu bölüm 1-17'yi ve `SPEC-temporal.md`'yi değiştirir. Çelişirlerse bu bölüm geçerlidir; burada yazmayan her şey oradaki gibidir. Uygulanana kadar 1-17 çalışan sistemi anlatır.
+
+### 18.1 Amaç
+
+`transfer`, `notification`'ı artık çağırmaz. Havale sonuçlanınca `transfer` kendi veritabanına bir olay yazar, Debezium bu olayı Kafka'ya taşır, `notification` Kafka'dan okuyup müşteriye bildirir.
+
+Kazanç: `notification` ne kadar kapalı kalırsa kalsın havale bundan etkilenmez ve bildirim kaybolmaz. Bugün 10 denemeden sonra (yaklaşık 14 dakika) bildirimden vazgeçiliyor.
+
+### 18.2 Bugünkü ve yeni akış
+
+```mermaid
+flowchart LR
+    subgraph bugun["Bugün"]
+        T1[transfer] -->|"PUT /notifications/{id}"| N1[notification]
+    end
+    subgraph yeni["Yeni"]
+        T2[transfer] -->|"durum + olay, tek transaction"| DB[("transfer-db<br/>outbox tablosu")]
+        DB -->|WAL| D[Debezium]
+        D --> K["Kafka<br/>transfer.events"]
+        K --> N2[notification]
+        N2 --> NDB[(notification-db)]
+    end
+```
+
+Fraud, bloke, FAST, capture ve release REST ile kalır. Saga'nın bunların sonucuna göre karar vermesi gerekir; bildirimin sonucuna göre karar vermez.
+
+### 18.3 Yeni davranış
+
+#### 18.3.1 Olayın yazılması (`transfer`)
+
+- Havalenin sonucu (`COMPLETED`, `REJECTED`, `FAILED`) ile `outbox` satırı **aynı transaction'da** yazılır. Biri olmadan diğeri olmaz.
+- "Ödeme onaylandı", paranın hesaptan düştüğü (capture) ve `status=COMPLETED` olduğu andır. Karşı bankanın kabulü tek başına yetmez; capture henüz yapılmamıştır.
+- Bir havalenin tek olayı olur. Aynı activity ikinci kez çalışırsa ikinci satır oluşmaz (`aggregateid` benzersizdir).
+- `transfer` Kafka'yı tanımaz: Kafka bağımlılığı ve ayarı yoktur. Kafka ya da Debezium kapalıyken havaleler tamamlanır.
+
+`outbox` tablosu Debezium'un varsayılan kolonlarını kullanır:
+
+| Kolon | Değer |
+|---|---|
+| `id` (UUID, PK) | Olayın kimliği |
+| `aggregatetype` | `transfer`; topic adını belirler |
+| `aggregateid` (benzersiz) | `transferId`; Kafka mesajının anahtarı olur |
+| `type` | `TransferFinished` |
+| `payload` (`jsonb`) | Olayın içeriği |
+| `created_at` | Yazılma zamanı |
+
+Satırlar silinmez. Debezium'un okuma konumu kaybolursa olaylar bu tablodan yeniden üretilebilir. Eski satırların temizlenmesi kapsam dışıdır (18.7).
+
+#### 18.3.2 Olay
+
+Topic `transfer.events`, 3 partition. Sözleşme: `contracts/transfer-events.schema.json` (JSON Schema 2020-12).
+
+```json
+{
+  "transferId": "7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34",
+  "senderIban": "TR060006200000000000001001",
+  "receiverIban": "TR540006400000000000002001",
+  "amount": "100.00",
+  "outcome": "COMPLETED",
+  "failureCode": null,
+  "occurredAt": "2026-12-23T09:15:30Z"
+}
+```
+
+- Header'lar: `id` (olayın kimliği) ve `eventType` (`TransferFinished`).
+- `outcome` ve `failureCode` bugünkü bildirim isteğindeki anlamlarını korur.
+- Olay açık IBAN ve tutar taşır; bildirim metni bunlardan üretilir. Temporal geçmişinde yine bulunmazlar (AC-41). Kafka'da 7 gün saklanırlar.
+- Yeni alan eklenebilir, tüketici tanımadığı alanı yok sayar. Alan silmek ya da anlamını değiştirmek yeni bir `eventType` gerektirir.
+
+#### 18.3.3 Debezium
+
+- Kafka Connect içinde tek connector: `transfer-db`'nin yalnızca `outbox` tablosunu okur, Outbox Event Router ile `transfer.events`'e yazar.
+- PostgreSQL'in kendi eklentisi `pgoutput` kullanılır. `transfer-db` `wal_level=logical` ile çalışır; publication'ı Flyway migration'ı oluşturur.
+- Connector ayarı depoda durur (`debezium/transfer-outbox.json`). Compose'daki tek seferlik bir servis bunu `PUT` ile yükler; tekrar çalışması zararsızdır.
+- **Debezium uzun süre kapalı kalırsa** PostgreSQL okunmamış WAL'ı saklar ve disk dolabilir, bu da havaleleri durdurur. Bu yüzden `max_slot_wal_keep_size=1GB` verilir. Sınır aşılırsa slot geçersiz olur ve connector yeniden kurulmalıdır; olaylar `outbox` tablosundan yeniden üretilir.
+
+#### 18.3.4 Olayın okunması (`notification`)
+
+- `PUT /notifications/{transferId}` kaldırılır. Servis yalnızca Kafka'dan beslenir; HTTP'de sadece `/actuator/health` kalır (port 8482).
+- Consumer group `notification`. Kaydı olmayan grup en baştan okur.
+- Okuma konumu, bildirim veritabanına yazıldıktan **sonra** ilerletilir.
+
+Aynı olay birden çok kez gelebilir: Debezium ve Kafka hata sonrası **en az bir kez** teslim eder. Tekrarlar bugünkü gibi `transfer_id` birincil anahtarıyla elenir.
+
+| Durum | Davranış |
+|---|---|
+| Aynı içerikle tekrar | Yok sayılır, ikinci bildirim oluşmaz |
+| `notification-db` kapalı | Düzelene kadar denenir (1 sn'den 30 sn'ye büyüyen arayla); mesaj atlanmaz |
+| Okunamayan ya da sözleşmeye uymayan mesaj | Denenmeden `transfer.events.notification.dlt` topic'ine gider, hata loglanır, sıradaki mesaja geçilir |
+| Aynı `transferId`, farklı içerik | İlk kayıt korunur, mesaj DLT'ye gider |
+| Tanınmayan `eventType` | Uyarı loglanıp atlanır |
+
+#### 18.3.5 `notificationStatus` kaldırılır
+
+`transfer` bildirimin gidip gitmediğini artık bilmez. Alan `GET /transfers/{id}` cevabından, sözleşmeden ve tablodan çıkar. **Bu, API'yi kullananlar için kırıcı bir değişikliktir.** Alanı tutup hep `PENDING` göstermek yanıltıcı olurdu.
+
+#### 18.3.6 Süren havaleler
+
+Workflow'dan bildirim adımı çıkar; son adım sonucun yazılmasıdır. Güncelleme sırasında sürmekte olan havaleler bozulmamalıdır:
+
+- Değişiklik `Workflow.getVersion` ile, sonucun yazılmasından **önce** ayrılır. Kayıtlı `v1-*` geçmişleri oynatılabilir kalır (AC-43), yeni akış için `v2-*` geçmişleri eklenir.
+- Sonucu eski kodla yazılmış ama bildirimi gitmemiş bir havale eski yoldan devam eder. O yoldaki `notifyCustomer` activity'si artık HTTP çağırmaz, `outbox`'a yazar; böylece bildirimi kaybolmaz.
+- Güncellemede eski `transfer` örnekleri yenileri açılmadan durdurulur.
+
+### 18.4 Teknoloji ve yapı
+
+| Parça | Sürüm | Not |
+|---|---|---|
+| Kafka | `apache/kafka:4.4.0` | KRaft, tek broker |
+| Debezium Connect | `quay.io/debezium/connect:3.7.1.Final` | |
+| Spring Kafka | 4.1.2 | Sürümü Spring Boot yönetir; yalnızca `notification`'da |
+| Testcontainers Kafka | Spring Boot yönetir | Test bağımlılığı |
+
+```text
+contracts/transfer-events.schema.json    yeni
+contracts/notification.yaml              yalnızca health kalır
+debezium/transfer-outbox.json            yeni, connector ayarı
+transfer/                                outbox yazımı; NotificationClient silinir
+notification/                            Kafka consumer; bildirim API'si silinir
+compose.yaml                             kafka, connect ve connector kurulumu eklenir
+```
+
+Yerel portlar (yalnızca 127.0.0.1): Kafka `19092`, Connect `18083`. Yaygın `8083`, hisse planındaki `transfer` örneklerine ayrılmıştır.
+
+Komutlar değişmez (`./mvnw clean verify`, `docker compose up -d --build --wait`). Akışı elle izlemek için:
+
+```bash
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server localhost:9092 --topic transfer.events --from-beginning
+curl -s localhost:18083/connectors/transfer-outbox/status
+```
+
+### 18.5 Başarı kriterleri
+
+Değişenler:
+
+- **AC-01** Bildirim, havale `COMPLETED` olduktan sonraki 10 sn içinde oluşur. Kalan kısım aynıdır.
+- **AC-24** Kalkar, yerine AC-54 gelir.
+- **AC-28** Üç REST katılımcısı için geçerlidir. `notification`'ın karşılığı AC-55'tir.
+- **AC-35** "Beş adım" yerine dört uzak adım ve sonucun yazılması.
+- **AC-38** Yazılan ve okunan olaylar da sözleşme şemasına uyar.
+
+Yeniler:
+
+- **AC-52** Tamamlanan, reddedilen ve başarısız havalelerin her biri için `transfer.events`'te doğru sonuçlu tek olay ve bir bildirim oluşur.
+- **AC-53** Durum ile olay birlikte yazılır: olay yazılamazsa durum da değişmez. Sonucu yazan activity iki kez çalışırsa tek olay oluşur.
+- **AC-54** `notification` kapalıyken 20 havale `COMPLETED` olur. Servis açılınca 20 bildirimin hepsi, birer kez oluşur.
+- **AC-55** Aynı olay iki kez gelirse tek bildirim oluşur. `notification`, bildirimi yazıp okuma konumunu ilerletmeden öldürülürse de sonuç aynıdır.
+- **AC-56** Kafka ya da Debezium kapalıyken havaleler `COMPLETED` olur. Açılınca bekleyen bildirimler müdahalesiz gider.
+- **AC-57** Bozuk bir mesaj DLT'ye gider ve arkasındaki geçerli mesajların bildirimi gecikmez.
+- **AC-58** `notification-db` kapalıyken gelen olay kaybolmaz ve DLT'ye gitmez; veritabanı açılınca bildirim oluşur.
+- **AC-59** Connector ilk kez kurulmadan önce yazılmış olaylar da Kafka'ya ulaşır.
+- **AC-60** `v1-*` geçmişleri güncel kodla oynatılabilir. Sonucu eski kodla yazılıp bildirimi gitmemiş havalenin bildirimi gider.
+
+**Test düzeyi:** `transfer` testleri Kafka'sız çalışır ve `outbox` satırına bakar. `notification` testleri gerçek Kafka kullanır (Testcontainers). Debezium yalnızca `e2e-tests`'te açılır: AC-01, AC-52, AC-54, AC-56 ve AC-59.
+
+### 18.6 Riskler
+
+- **Debezium ile PostgreSQL 18:** İncelenen belge 18'i destekli diye açıkça anmıyor. Okunan belge 3.8 sürümüne ait, seçilen imaj 3.7.1. İlk görev bu ikisini gerçek ortamda kanıtlar; olmazsa sürüm yeniden kararlaştırılır.
+- **AC-59 belgede yazmıyor:** Router'ın ilk taramada okunan satırları nasıl işlediği belirtilmemiş. Aynı görevde sınanır.
+- **Bekleyen bildirim görünmez:** `notificationStatus` kalkınca biriken mesajlar yalnızca consumer lag'den ve DLT'den anlaşılır. Alarm kurulması kapsam dışıdır.
+- **Kaynak:** Kafka ve Connect iki JVM daha demektir; yerel ortam ve uçtan uca testler ağırlaşır.
+- **#19 ile çakışma:** Bekletilen dal aynı e2e dosyalarını değiştiriyor. Hangisi sonra birleşirse uyarlanır.
+
+### 18.7 Sınırlar
+
+15. bölüme ekler:
+
+- **Her zaman:** Olay şemasını koddan önce değiştir. Olayı, anlattığı değişiklikle aynı transaction'da yaz.
+- **Önce sor:** Yeni topic ya da ikinci connector eklemek.
+- **Asla:** `transfer`'den Kafka'ya doğrudan yazma; veritabanı ile Kafka birlikte commit edilemez. Okuma konumunu bildirim yazılmadan ilerletme.
+
+Kapsam dışı: gerçek SMS ya da e-posta, `notification`'dan `transfer`'e geri bildirim, bildirim sorgulama API'si, DLT'yi yeniden işleme aracı, `outbox` temizliği, Schema Registry, Kafka kimlik doğrulaması ve çoklu broker, diğer adımların asenkron yapılması.
+
+**`SPEC-hisse.md`'ye etkisi:** 4.4'teki `PUT /stock-order-notifications/{orderId}` ucu açılmaz. Hisse emrinin sonucu da aynı `outbox` tablosundan, `stock-order.events` topic'iyle gider. #47 ve #49 planlama sırasında buna göre güncellenir ve bu değişiklikten sonra yapılır.
+
+### 18.8 Onay bekleyen sorular
+
+Bu bölüm, önerilen cevaplara göre yazıldı.
+
+1. **Reddedilen ve başarısız havaleler de olay üretsin mi?** Öneri: evet. Bugün de bildiriliyorlar; yalnızca onaylananlar gitseydi müşteri reddi öğrenemezdi.
+2. **`notificationStatus` API'den kalksın mı?** Öneri: evet (18.3.5). Kalması istenirse `notification`'ın geri olay göndermesi gerekir.
+3. **Olaylar yalnızca `transfer-db`'den mi gelsin?** Öneri: evet. SysCanvas v2 çiziminde dört veritabanı bağlıydı, ama havalenin sonucunu yalnızca `transfer` bilir ve `fast-gateway` karşı bankayı temsil eder.
