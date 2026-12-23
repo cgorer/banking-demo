@@ -5,6 +5,12 @@ spring:
   application:
     name: notification
   jackson:
+    deserialization:
+      # "quantity": 2.5 sessizce 2 olmasın.
+      accept-float-as-int: false
+    mapper:
+      # "quantity": "2" sözleşmeye uymaz.
+      allow-coercion-of-scalars: false
     datatype:
       enum:
         # Sayıyı enum sırası sayma: "outcome": 0 geçersizdir.
