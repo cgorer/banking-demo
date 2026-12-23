@@ -1,0 +1,74 @@
+syntax = "proto3";
+
+// Hisse alımı (simülatör). Gerçekleşen emir geri alınamaz; iptal metodu yoktur.
+// Simülatör ayarı REST'tedir (stock.yaml).
+//
+// Cevap hiç gelmeyebilir. O durumda sonuç GetOrder ile sorulur.
+//
+// İş sonucu, ret dahil, OK cevabının içindedir. gRPC hata kodu yalnızca iş yapılamadığında döner ve
+// google.rpc.ErrorInfo taşır (domain: "bank.stock"). Ayrıntı taşımayan hata servisten gelmiş
+// sayılmaz, sonucu belirsizdir.
+//
+//   INVALID_ARGUMENT     INVALID_REQUEST          İstek sözleşmeye uymuyor, hiçbir şey kaydedilmedi
+//   FAILED_PRECONDITION  IDEMPOTENCY_CONFLICT     Aynı kimlik farklı içerikle geldi, kayıt değişmedi
+//   UNAVAILABLE          TEMPORARILY_UNAVAILABLE  İstek hiç işlenmedi, güvenle tekrar denenebilir
+//
+// Alan numarası değiştirilmez; silinen numara reserved yapılır.
+package bank.stock.v1;
+
+option java_multiple_files = true;
+option java_package = "com.bank.stock.v1";
+
+service OrderService {
+  // Emir tam istenen fiyattan ve miktardan gerçekleşir ya da reddedilir. Karar saklanır ve aynı
+  // isteğe aynen tekrarlanır; reddedilen emir sonradan gerçekleşmez.
+  rpc PlaceOrder(PlaceOrderRequest) returns (PlaceOrderResponse);
+
+  // Saklanan kararı döner, yeni karar vermez.
+  rpc GetOrder(GetOrderRequest) returns (GetOrderResponse);
+}
+
+message PlaceOrderRequest {
+  // UUID. Aynı zamanda idempotency anahtarıdır.
+  string order_id = 1;
+  // Hisseyi alan müşterinin hesabı. Türkiye IBAN'ı, 26 karakter.
+  string sender_iban = 2;
+  // Hisse kodu: 3-6 büyük harf ya da rakam, "THYAO".
+  string symbol = 3;
+  // Sıfırdan büyük tam adet.
+  int64 quantity = 4;
+  // Bir adedin sıfırdan büyük TRY fiyatı, tam iki ondalıkla: "312.50".
+  string price = 5;
+}
+
+// Boş "result" ve UNSPECIFIED ret geçerli sonuç değildir; çağıran belirsiz sayar.
+message PlaceOrderResponse {
+  oneof result {
+    OrderExecuted executed = 1;
+    OrderRejection rejection = 2;
+  }
+}
+
+message GetOrderRequest {
+  string order_id = 1;
+}
+
+// Boş "result" ve UNSPECIFIED ret geçerli sonuç değildir; çağıran belirsiz sayar.
+message GetOrderResponse {
+  oneof result {
+    OrderExecuted executed = 1;
+    OrderRejection rejection = 2;
+    NotFound not_found = 3;
+  }
+
+  // Emir şu an kayıtlı değil. Yoldaki bir istek sonradan ulaşabileceği için emrin
+  // gerçekleşmeyeceğinin kanıtı değildir.
+  message NotFound {}
+}
+
+message OrderExecuted {}
+
+enum OrderRejection {
+  ORDER_REJECTION_UNSPECIFIED = 0;
+  STOCK_REJECTED = 1;
+}
