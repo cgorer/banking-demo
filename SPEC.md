@@ -932,7 +932,7 @@ PR'ı inceleyen kişi, kodu kendi makinesinde çalıştırmadan üç soruya ceva
 | Uçtan uca testler | çalışmaz | hep |
 | Coverage yorumu | en az bir servis test edildiyse | yok; sonuç sonraki PR'lar için saklanır |
 
-İşler birbirini beklemeden paralel çalışır; her servisin testi ayrı bir makinededir. İki istisna vardır: coverage yorumu testleri, imaj gönderimi bütün testleri (uçtan uca dahil) bekler. PR'a yeni commit gelince eski çalışma iptal edilir; `main`'deki çalışma iptal edilmez.
+İşler birbirini beklemeden paralel çalışır; her servisin testi ayrı bir makinededir. İki istisna vardır: coverage yorumu testleri, imaj gönderimi bütün testleri (uçtan uca dahil) bekler. Yeni commit gelince eski çalışma iptal edilir. Bu `main`'de de geçerlidir: art arda birleştirmelerde yalnızca son commit'in çalışması tamamlanır. `main`'deki her çalışma bütün servisleri sınayıp gönderdiği için arada kapsanmayan değişiklik kalmaz; iptal edilen commit'in kendi SHA'sıyla imajı olmayabilir.
 
 `main`'de beş servisin de test edilmesinin iki nedeni var: her PR'ın karşılaştırılacağı tam bir coverage tablosu gerekir ve ayrı ayrı yeşil olan iki PR birleşince bozulabilir.
 
@@ -1036,7 +1036,7 @@ python3 -m unittest discover .github/scripts/tests
 - **AC-75** Tablodaki değişim, PR ile `main` değerlerinin farkıdır. Karşılaştırma yoksa sıfır değil `—` yazar.
 - **AC-76** Yazma yetkisi olmayan PR'da işler çalışır, tablo çalışma özetine yazılır, `ci` yetki yüzünden kırmızı olmaz.
 - **AC-77** `ci` kontrolü kırmızıyken ya da bitmemişken PR `main`'e birleştirilemez.
-- **AC-78** `main`'e birleşmede bütün testler yeşilse beş servisin imajı GHCR'da o commit'in SHA'sı ve `latest` ile bulunur; bir test düşerse `latest` değişmez. PR'dan imaj gönderilmez.
+- **AC-78** `main`'e birleşmede çalışma yenisi gelip iptal olmadıysa ve bütün testler yeşilse beş servisin imajı GHCR'da o commit'in SHA'sı ve `latest` ile bulunur; bir test düşerse `latest` değişmez. PR'dan imaj gönderilmez.
 - **AC-79** Aynı imaj etiketi hem amd64 hem arm64 makinede çalışır.
 
 **Test düzeyi:** Dosyadan servis bulma ve tablo üretme betikleri birim testiyle sınanır. AC-69, AC-71, AC-73 ve AC-74 gerçek PR'larda gözle doğrulanır; iş akışı yerelde çalıştırılamaz. AC-76 için fork gerekir, denenemezse PR'da açıkça yazılır.
