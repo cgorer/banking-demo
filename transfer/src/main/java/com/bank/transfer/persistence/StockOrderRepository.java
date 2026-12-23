@@ -10,10 +10,12 @@ import com.bank.transfer.domain.Symbol;
 import com.bank.transfer.domain.TransferStatus;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class StockOrderRepository {
@@ -25,9 +27,11 @@ public class StockOrderRepository {
       """;
 
   private final JdbcClient jdbc;
+  private final OutboxRepository outbox;
 
-  StockOrderRepository(JdbcClient jdbc) {
+  StockOrderRepository(JdbcClient jdbc, OutboxRepository outbox) {
     this.jdbc = jdbc;
+    this.outbox = outbox;
   }
 
   /**
@@ -65,6 +69,57 @@ public class StockOrderRepository {
         .param("id", id)
         .query(StockOrderRepository::toOrder)
         .optional();
+  }
+
+  /** En eski önce; kalanlar sonraki aramada gelir. */
+  public List<UUID> findUnstarted() {
+    return jdbc.sql(
+            "SELECT id FROM stock_order WHERE NOT workflow_started ORDER BY created_at LIMIT 100")
+        .query(UUID.class)
+        .list();
+  }
+
+  public void markWorkflowStarted(UUID id) {
+    update("workflow_started = true", id);
+  }
+
+  /** Sonuç ve olayı ya birlikte yazılır ya da hiç yazılmaz. */
+  @Transactional
+  public void complete(UUID id) {
+    finish(id, TransferStatus.COMPLETED, null);
+  }
+
+  @Transactional
+  public void reject(UUID id, FailureCode failureCode) {
+    finish(id, TransferStatus.REJECTED, failureCode);
+  }
+
+  @Transactional
+  public void fail(UUID id, FailureCode failureCode) {
+    finish(id, TransferStatus.FAILED, failureCode);
+  }
+
+  private void finish(UUID id, TransferStatus status, FailureCode failureCode) {
+    jdbc.sql(
+            """
+            UPDATE stock_order
+            SET status = :status, failure_code = :failureCode, attention_required = false
+            WHERE id = :id
+            """)
+        .param("id", id)
+        .param("status", status.name())
+        .param("failureCode", failureCode == null ? null : failureCode.name())
+        .update();
+    outbox.addFinished(find(id).orElseThrow());
+  }
+
+  /** İşaret, emir sonuçlanınca kalkar. */
+  public void requireAttention(UUID id) {
+    update("attention_required = true", id);
+  }
+
+  private void update(String change, UUID id) {
+    jdbc.sql("UPDATE stock_order SET " + change + " WHERE id = :id").param("id", id).update();
   }
 
   private static StockOrder toOrder(ResultSet row, int number) throws SQLException {

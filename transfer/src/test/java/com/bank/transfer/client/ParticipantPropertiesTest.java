@@ -29,6 +29,7 @@ class ParticipantPropertiesTest {
                 Duration.ofSeconds(1),
                 new Endpoint(Duration.ofSeconds(2)),
                 new Endpoint(Duration.ofSeconds(2)),
+                new Endpoint(Duration.ofSeconds(5)),
                 new Endpoint(Duration.ofSeconds(5))));
     assertThat(grpcChannels.getChannel().get("account").getTarget())
         .isEqualTo("dns:///localhost:9182");
@@ -36,5 +37,7 @@ class ParticipantPropertiesTest {
         .isEqualTo("dns:///localhost:9282");
     assertThat(grpcChannels.getChannel().get("fast-gateway").getTarget())
         .isEqualTo("dns:///localhost:9382");
+    assertThat(grpcChannels.getChannel().get("stock").getTarget())
+        .isEqualTo("dns:///localhost:9582");
   }
 }

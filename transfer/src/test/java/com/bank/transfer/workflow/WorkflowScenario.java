@@ -58,7 +58,11 @@ abstract class WorkflowScenario {
   }
 
   void awaitWorkflow(UUID transferId, WorkflowExecutionStatus status) {
-    var workflow = temporal.newUntypedWorkflowStub("transfer-" + transferId);
+    awaitWorkflow("transfer-" + transferId, status);
+  }
+
+  void awaitWorkflow(String workflowId, WorkflowExecutionStatus status) {
+    var workflow = temporal.newUntypedWorkflowStub(workflowId);
     await()
         .atMost(Duration.ofSeconds(20))
         .pollInterval(Duration.ofMillis(50))

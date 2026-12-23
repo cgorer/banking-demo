@@ -110,7 +110,7 @@ class FastGatewayClientIT {
     assertThat(fast.send(id, ORDER)).isEqualTo(new Rejected(422, rejection.name()));
 
     answer = GetPaymentResponse.newBuilder().setRejection(rejection).build();
-    assertThat(fast.query(id)).isEqualTo(new PaymentLookup.Rejected(rejection.name()));
+    assertThat(fast.query(id)).isEqualTo(new DecisionLookup.Rejected(rejection.name()));
   }
 
   @Test
@@ -142,7 +142,7 @@ class FastGatewayClientIT {
     SERVER.stop();
     try {
       assertThat(fast.send(id, ORDER)).isInstanceOf(NotProcessed.class);
-      assertThat(fast.query(id)).isInstanceOf(PaymentLookup.NoAnswer.class);
+      assertThat(fast.query(id)).isInstanceOf(DecisionLookup.NoAnswer.class);
     } finally {
       SERVER.start();
     }
@@ -155,7 +155,7 @@ class FastGatewayClientIT {
     answer =
         GetPaymentResponse.newBuilder().setAccepted(PaymentAccepted.getDefaultInstance()).build();
 
-    assertThat(fast.query(id)).isEqualTo(new PaymentLookup.Accepted());
+    assertThat(fast.query(id)).isEqualTo(new DecisionLookup.Accepted());
     assertThat(received)
         .isEqualTo(GetPaymentRequest.newBuilder().setTransferId(id.toString()).build());
   }
@@ -166,10 +166,10 @@ class FastGatewayClientIT {
         GetPaymentResponse.newBuilder()
             .setNotFound(GetPaymentResponse.NotFound.getDefaultInstance())
             .build();
-    assertThat(fast.query(id)).isEqualTo(new PaymentLookup.NotFound());
+    assertThat(fast.query(id)).isEqualTo(new DecisionLookup.NotFound());
 
     failure = FakeGrpcServer.error(NOT_FOUND, "bank.fastgateway", "PAYMENT_NOT_FOUND");
-    assertThat(fast.query(id)).isInstanceOf(PaymentLookup.NoAnswer.class);
+    assertThat(fast.query(id)).isInstanceOf(DecisionLookup.NoAnswer.class);
   }
 
   @Test
@@ -181,14 +181,14 @@ class FastGatewayClientIT {
                 .setRejection(PaymentRejection.PAYMENT_REJECTION_UNSPECIFIED),
             GetPaymentResponse.newBuilder().setRejectionValue(99))) {
       answer = unclear.build();
-      assertThat(fast.query(id)).isInstanceOf(PaymentLookup.NoAnswer.class);
+      assertThat(fast.query(id)).isInstanceOf(DecisionLookup.NoAnswer.class);
     }
 
     failure = FakeGrpcServer.error(UNAVAILABLE, "bank.fastgateway", "TEMPORARILY_UNAVAILABLE");
-    assertThat(fast.query(id)).isInstanceOf(PaymentLookup.NoAnswer.class);
+    assertThat(fast.query(id)).isInstanceOf(DecisionLookup.NoAnswer.class);
 
     connectionBreaks = true;
-    assertThat(fast.query(id)).isInstanceOf(PaymentLookup.NoAnswer.class);
+    assertThat(fast.query(id)).isInstanceOf(DecisionLookup.NoAnswer.class);
   }
 
   private static final class FakePayments extends PaymentServiceGrpc.PaymentServiceImplBase {
