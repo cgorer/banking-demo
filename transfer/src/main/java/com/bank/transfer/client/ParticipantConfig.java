@@ -41,9 +41,4 @@ class ParticipantConfig {
   FastGatewayClient fastGatewayClient(HttpClient http, ParticipantProperties properties) {
     return new FastGatewayClient(new ParticipantHttp(http, properties.fastGateway()));
   }
-
-  @Bean
-  NotificationClient notificationClient(HttpClient http, ParticipantProperties properties) {
-    return new NotificationClient(new ParticipantHttp(http, properties.notification()));
-  }
 }

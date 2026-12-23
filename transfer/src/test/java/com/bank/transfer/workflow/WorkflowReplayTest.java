@@ -27,14 +27,22 @@ class WorkflowReplayTest {
 
   private static final Path HISTORIES = Path.of("src/test/resources/histories");
 
-  /** Dosya adının söylediği yolun gerçekten kaydedildiğini, geçilen adımlar gösterir. */
+  /**
+   * Dosya adının söylediği yolun gerçekten kaydedildiğini, geçilen adımlar gösterir. Hepsi fraud ve
+   * bloke ile başlar; {@code v2}'den itibaren bildirim adımı yoktur.
+   */
   @ParameterizedTest
   @CsvSource({
-    "v1-completed,          CheckFraud PlaceHold SendPayment CaptureHold",
-    "v1-rejected,           CheckFraud PlaceHold SendPayment ReleaseHold",
-    "v1-payment-retried,    CheckFraud PlaceHold SendPayment SendPayment CaptureHold",
-    "v1-uncertain-accepted, CheckFraud PlaceHold SendPayment ResolvePayment CaptureHold",
-    "v1-uncertain-rejected, CheckFraud PlaceHold SendPayment ResolvePayment ReleaseHold",
+    "v1-completed, SendPayment CaptureHold Complete NotifyCustomer MarkNotified",
+    "v1-rejected, SendPayment ReleaseHold Reject NotifyCustomer MarkNotified",
+    "v1-payment-retried, SendPayment SendPayment CaptureHold Complete NotifyCustomer MarkNotified",
+    "v1-uncertain-accepted, SendPayment ResolvePayment CaptureHold Complete NotifyCustomer MarkNotified",
+    "v1-uncertain-rejected, SendPayment ResolvePayment ReleaseHold Reject NotifyCustomer MarkNotified",
+    "v2-completed, SendPayment CaptureHold Complete",
+    "v2-rejected, SendPayment ReleaseHold Reject",
+    "v2-payment-retried, SendPayment SendPayment CaptureHold Complete",
+    "v2-uncertain-accepted, SendPayment ResolvePayment CaptureHold Complete",
+    "v2-uncertain-rejected, SendPayment ResolvePayment ReleaseHold Reject",
   })
   void ac43_everyKindOfTransferIsRecorded(String name, String steps) throws IOException {
     var history = Files.readString(HISTORIES.resolve(name + ".json"));
@@ -46,7 +54,7 @@ class WorkflowReplayTest {
                 .filter(HistoryEvent::hasActivityTaskScheduledEventAttributes)
                 .map(event -> event.getActivityTaskScheduledEventAttributes().getActivityType())
                 .map(ActivityType::getName))
-        .startsWith(steps.split(" "));
+        .containsExactly(("CheckFraud PlaceHold " + steps).split(" "));
   }
 
   @ParameterizedTest

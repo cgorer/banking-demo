@@ -3,7 +3,6 @@ package com.bank.transfer.workflow;
 import static com.bank.transfer.workflow.FakeParticipants.CAPTURE;
 import static com.bank.transfer.workflow.FakeParticipants.FRAUD_CHECK;
 import static com.bank.transfer.workflow.FakeParticipants.HOLD;
-import static com.bank.transfer.workflow.FakeParticipants.NOTIFICATION;
 import static com.bank.transfer.workflow.FakeParticipants.PAYMENT;
 import static com.bank.transfer.workflow.FakeParticipants.QUERY;
 import static com.bank.transfer.workflow.FakeParticipants.success;
@@ -39,8 +38,7 @@ class TwoInstancesIT {
   private static final TransferProcesses TRANSFER = new TransferProcesses();
   private static final FakeParticipants PARTICIPANTS = new FakeParticipants();
 
-  private static final List<String> ONCE_EACH =
-      List.of(FRAUD_CHECK, HOLD, PAYMENT, CAPTURE, NOTIFICATION);
+  private static final List<String> ONCE_EACH = List.of(FRAUD_CHECK, HOLD, PAYMENT, CAPTURE);
 
   private Instance first;
   private Instance second;
@@ -113,7 +111,7 @@ class TwoInstancesIT {
 
       awaitCompleted(ids);
       // İki yolun da görülmesi, ölen örneğin elinde gerçekten iş olduğunu gösterir.
-      var askedFirst = List.of(FRAUD_CHECK, HOLD, PAYMENT, QUERY, CAPTURE, NOTIFICATION);
+      var askedFirst = List.of(FRAUD_CHECK, HOLD, PAYMENT, QUERY, CAPTURE);
       assertThat(ids.stream().map(PARTICIPANTS::callsFor).distinct())
           .containsExactlyInAnyOrder(ONCE_EACH, askedFirst);
     } finally {
@@ -169,7 +167,8 @@ class TwoInstancesIT {
         .atMost(Duration.ofSeconds(60))
         .untilAsserted(() ->
             assertThat(ids)
-                .allSatisfy(id -> assertThat(TRANSFER.stateOf(id)).isEqualTo("COMPLETED - SENT")));
+                .allSatisfy(
+                    id -> assertThat(TRANSFER.stateOf(id)).isEqualTo("COMPLETED - 1 olay")));
   }
 
   /** Temporal her adımı hangi sürecin aldığını geçmişe yazar. */

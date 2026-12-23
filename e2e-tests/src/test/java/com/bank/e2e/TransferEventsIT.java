@@ -11,11 +11,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Outbox satırı gerçek Debezium ile Kafka'ya ulaşır (SPEC 18.3.3). */
+/** Outbox satırı gerçek Debezium ile Kafka'ya, oradan bildirime ulaşır (SPEC 18.3.3, 18.3.4). */
 class TransferEventsIT {
 
   private static final String TOPIC = "transfer.events";
@@ -54,6 +56,45 @@ class TransferEventsIT {
     awaitOnlyEventOf(bank.transferBeforeConnector);
 
     assertThat(bank.kafka.describe(TOPIC)).contains("PartitionCount: 3");
+  }
+
+  @Test
+  void ac52_everyOutcomeLeavesOneEventAndOneNotification() {
+    var rejecting = bank.receiverThat("{\"mode\":\"REJECT\"}");
+    var unavailable = bank.receiverThat("{\"mode\":\"UNAVAILABLE\"}");
+    var expected =
+        Map.of(
+            transferTo(RECEIVER), "COMPLETED",
+            transferTo(rejecting), "REJECTED RECEIVER_ACCOUNT_CLOSED",
+            transferTo(unavailable), "FAILED FAST_UNAVAILABLE");
+
+    // Ulaşılamayan karşı bankadan 30 sn sonra vazgeçilir.
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() ->
+            expected.forEach(
+                (id, outcome) -> assertThat(notificationsOf(id)).containsExactly(outcome)));
+
+    var events = bank.kafka.events(TOPIC);
+    expected.forEach((id, outcome) ->
+        assertThat(events.stream().filter(event -> event.key().equals(id)))
+            .singleElement()
+            .extracting(event -> JsonMapper.shared().readTree(event.value()).at("/outcome"))
+            .extracting(JsonNode::asString)
+            .isEqualTo(outcome.split(" ")[0]));
+  }
+
+  private String transferTo(String receiver) {
+    return bank.transfer
+        .createTransfer(
+            UUID.randomUUID().toString(), bank.openAccount("1000.00"), receiver, "100.00")
+        .json("/transferId");
+  }
+
+  private List<String> notificationsOf(String transferId) {
+    return bank.notification.query(
+        "SELECT concat_ws(' ', outcome, failure_code) FROM notification WHERE transfer_id = '%s'"
+            .formatted(transferId));
   }
 
   private BankingEnvironment.Event awaitOnlyEventOf(String transferId) {

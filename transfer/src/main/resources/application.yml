@@ -30,9 +30,6 @@ participants:
   fast-gateway:
     base-url: http://localhost:8382
     response-timeout: 5s
-  notification:
-    base-url: http://localhost:8482
-    response-timeout: 2s
 
 management:
   endpoint:

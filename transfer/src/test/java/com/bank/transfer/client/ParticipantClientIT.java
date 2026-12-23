@@ -4,7 +4,6 @@ import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.any;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import com.bank.transfer.OpenApiContract;
 import com.bank.transfer.client.CallOutcome.NotProcessed;
@@ -12,12 +11,8 @@ import com.bank.transfer.client.CallOutcome.Rejected;
 import com.bank.transfer.client.CallOutcome.Success;
 import com.bank.transfer.client.CallOutcome.Unknown;
 import com.bank.transfer.domain.Amount;
-import com.bank.transfer.domain.FailureCode;
 import com.bank.transfer.domain.Iban;
-import com.bank.transfer.domain.NotificationStatus;
-import com.bank.transfer.domain.Transfer;
 import com.bank.transfer.domain.TransferOrder;
-import com.bank.transfer.domain.TransferStatus;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
@@ -33,7 +28,6 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -60,7 +54,6 @@ class ParticipantClientIT {
   @Autowired FraudClient fraud;
   @Autowired AccountClient account;
   @Autowired FastGatewayClient fast;
-  @Autowired NotificationClient notification;
 
   private final UUID id = UUID.randomUUID();
 
@@ -68,7 +61,7 @@ class ParticipantClientIT {
   static void participants(DynamicPropertyRegistry registry) {
     PARTICIPANT.start();
     registry.add("participants.connect-timeout", () -> "500ms");
-    for (var name : List.of("account", "fraud", "fast-gateway", "notification")) {
+    for (var name : List.of("account", "fraud", "fast-gateway")) {
       registry.add("participants." + name + ".base-url", PARTICIPANT::baseUrl);
       registry.add("participants." + name + ".response-timeout", () -> RESPONSE_TIMEOUT);
     }
@@ -151,29 +144,6 @@ class ParticipantClientIT {
     assertThat(fast.send(id, ORDER)).isEqualTo(new Rejected(422, "RECEIVER_ACCOUNT_CLOSED"));
     op.rejects(503, "TEMPORARILY_UNAVAILABLE");
     assertThat(fast.send(id, ORDER)).isInstanceOf(NotProcessed.class);
-  }
-
-  @ParameterizedTest
-  @CsvSource({"COMPLETED,", "REJECTED,INSUFFICIENT_FUNDS", "FAILED,FAST_UNAVAILABLE"})
-  void ac38_notification(TransferStatus status, FailureCode failureCode) {
-    var op = new Operation("notification", "PUT", "/notifications/{transferId}");
-    op.answers(200, body("status", "SENT"));
-
-    var outcome = notification.send(transfer(status, failureCode));
-
-    assertThat(outcome).isEqualTo(new Success());
-    op.assertSentRequest(
-        ("{\"senderIban\":\"TR060006200000000000001001\","
-                + "\"receiverIban\":\"TR540006400000000000002001\",\"amount\":\"100.00\","
-                + "\"outcome\":\"%s\",\"failureCode\":%s}")
-            .formatted(status, failureCode == null ? "null" : "\"" + failureCode + "\""));
-  }
-
-  @Test
-  void pendingTransferIsNeverNotified() {
-    assertThatIllegalArgumentException()
-        .isThrownBy(() -> notification.send(transfer(TransferStatus.PENDING, null)));
-    assertThat(received()).isZero();
   }
 
   // --- FAST sorgusu ---
@@ -416,12 +386,8 @@ class ParticipantClientIT {
   private static FastGatewayClient fastAt(String baseUrl) {
     var endpoint = new ParticipantProperties.Endpoint(baseUrl, RESPONSE_TIMEOUT);
     var properties =
-        new ParticipantProperties(Duration.ofMillis(500), endpoint, endpoint, endpoint, endpoint);
+        new ParticipantProperties(Duration.ofMillis(500), endpoint, endpoint, endpoint);
     var config = new ParticipantConfig();
     return config.fastGatewayClient(config.participantHttpClient(properties), properties);
-  }
-
-  private Transfer transfer(TransferStatus status, FailureCode failureCode) {
-    return new Transfer(id, ORDER, status, failureCode, NotificationStatus.PENDING, false);
   }
 }

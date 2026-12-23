@@ -70,7 +70,7 @@ paths:
                 amount: "100.00"
                 status: COMPLETED
                 failureCode: null
-                notificationStatus: SENT
+                notificationStatus: PENDING
                 attentionRequired: false
         "400":
           $ref: "#/components/responses/InvalidRequest"
@@ -205,6 +205,8 @@ components:
             - $ref: "#/components/schemas/FailureCode"
             - type: "null"
         notificationStatus:
+          description: Artık güncellenmez, yeni havalelerde `PENDING` kalır; kaldırılacaktır.
+          deprecated: true
           type: string
           enum: [PENDING, SENT, FAILED]
         attentionRequired:

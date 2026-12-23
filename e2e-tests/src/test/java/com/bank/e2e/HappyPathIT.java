@@ -26,9 +26,9 @@ class HappyPathIT {
     assertBalance(sender, "900.00");
     assertThat(bank.fastGateway.get("/payments/" + id).json("/status")).isEqualTo("ACCEPTED");
     assertThat(paymentsFrom(sender)).isEqualTo("1");
-    // Bildirim, müşteri COMPLETED gördükten sonra gider.
+    // Bildirim, müşteri COMPLETED gördükten sonra Kafka üzerinden gider.
     await()
-        .atMost(Duration.ofSeconds(5))
+        .atMost(Duration.ofSeconds(10))
         .untilAsserted(() ->
             assertThat(
                     bank.notification.query(

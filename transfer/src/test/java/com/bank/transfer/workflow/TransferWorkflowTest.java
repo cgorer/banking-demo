@@ -6,8 +6,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.bank.transfer.domain.FailureCode;
 import io.temporal.client.WorkflowFailedException;
 import io.temporal.client.WorkflowOptions;
+import io.temporal.common.interceptors.WorkerInterceptorBase;
+import io.temporal.common.interceptors.WorkflowInboundCallsInterceptor;
+import io.temporal.common.interceptors.WorkflowInboundCallsInterceptorBase;
+import io.temporal.common.interceptors.WorkflowOutboundCallsInterceptor;
+import io.temporal.common.interceptors.WorkflowOutboundCallsInterceptorBase;
 import io.temporal.failure.ApplicationFailure;
+import io.temporal.testing.TestEnvironmentOptions;
 import io.temporal.testing.TestWorkflowEnvironment;
+import io.temporal.worker.WorkerFactoryOptions;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -30,17 +37,16 @@ class TransferWorkflowTest {
 
   private static final String TIMEOUT = "TIMEOUT";
   private static final List<String> HAPPY_PATH =
-      List.of(
-          "checkFraud",
-          "placeHold",
-          "sendPayment",
-          "captureHold",
-          "complete",
-          "notifyCustomer",
-          "markNotified");
+      List.of("checkFraud", "placeHold", "sendPayment", "captureHold", "complete");
 
-  private final TestWorkflowEnvironment temporal = TestWorkflowEnvironment.newInstance();
+  private final TestWorkflowEnvironment temporal =
+      TestWorkflowEnvironment.newInstance(
+          TestEnvironmentOptions.newBuilder()
+              .setWorkerFactoryOptions(
+                  WorkerFactoryOptions.newBuilder().setWorkerInterceptors(new OldCode()).build())
+              .build());
   private final FakeActivities activities = new FakeActivities();
+  private volatile boolean startedByOldCode;
 
   @BeforeEach
   void startWorker() {
@@ -79,9 +85,7 @@ class TransferWorkflowTest {
     assertWaits(step, waits);
     assertThat(activities.calls.stream().filter(call -> !call.equals(step)))
         .containsExactlyElementsOf(
-            callsUntil(step, ending + "; notifyCustomer; markNotified").stream()
-                .filter(call -> !call.equals(step))
-                .toList());
+            callsUntil(step, ending).stream().filter(call -> !call.equals(step)).toList());
   }
 
   @ParameterizedTest
@@ -122,7 +126,6 @@ class TransferWorkflowTest {
             accepted
                 ? List.of("captureHold", "complete")
                 : List.of("releaseHold", "reject FAST_REJECTED"));
-        expected.addAll(List.of("notifyCustomer", "markNotified"));
         assertThat(activities.calls)
             .as("%d işlenmedi, %d cevapsız", notProcessed, unanswered)
             .isEqualTo(expected);
@@ -167,12 +170,29 @@ class TransferWorkflowTest {
           case "captureHold" -> List.of("complete");
           default -> List.of("reject FAST_REJECTED");
         });
-    expected.addAll(List.of("notifyCustomer", "markNotified"));
     assertThat(activities.calls).isEqualTo(expected);
   }
 
+  /**
+   * Sonucu eski kodla yazılmış havale eski yoldan biter; olayı henüz yazılmamış olabilir (SPEC
+   * 18.3.6).
+   */
+  @ParameterizedTest
+  @CsvSource({"200, , complete", "422, FAST_REJECTED, reject FAST_REJECTED"})
+  void ac60_transferRecordedByTheOldCodeStillNotifies(int status, String code, String outcome) {
+    startedByOldCode = true;
+    if (code != null) {
+      activities.results.put("sendPayment", new StepResult(status, code));
+    }
+
+    runTransfer();
+
+    assertThat(activities.calls).endsWith(outcome, "notifyCustomer", "markNotified");
+  }
+
   @Test
-  void ac24_notificationIsGivenUpAfterTenAttempts() {
+  void oldNotificationStepIsGivenUpAfterTenAttempts() {
+    startedByOldCode = true;
     activities.failures.put("notifyCustomer", failures("NOT_PROCESSED", 100));
 
     runTransfer();
@@ -184,12 +204,14 @@ class TransferWorkflowTest {
   }
 
   @Test
-  void rejectedNotificationIsGivenUpAtOnce() {
+  void oldNotificationStepIsGivenUpAtOnceWhenRejected() {
+    startedByOldCode = true;
     activities.results.put("notifyCustomer", new StepResult(409, "IDEMPOTENCY_CONFLICT"));
 
     runTransfer();
 
-    assertThat(activities.calls).isEqualTo(callsUntil("notifyCustomer", "markNotificationFailed"));
+    assertThat(activities.calls)
+        .isEqualTo(callsUntil("complete", "notifyCustomer; markNotificationFailed"));
   }
 
   @ParameterizedTest
@@ -209,14 +231,12 @@ class TransferWorkflowTest {
     "placeHold,     404, HTTP_404,                releaseHold; fail INTERNAL_ERROR",
     "placeHold,     422, HTTP_422,                releaseHold; fail INTERNAL_ERROR",
   })
-  void rejectedStepEndsTheTransferAndNotifiesTheCustomer(
-      String step, int status, String code, String ending) {
+  void rejectedStepEndsTheTransfer(String step, int status, String code, String ending) {
     activities.results.put(step, new StepResult(status, code));
 
     runTransfer();
 
-    assertThat(activities.calls)
-        .isEqualTo(callsUntil(step, ending + "; notifyCustomer; markNotified"));
+    assertThat(activities.calls).isEqualTo(callsUntil(step, ending));
   }
 
   /** Müşteri PENDING görmeye devam eder; bloke kalkmaz, sonraki adıma geçilmez. */
@@ -286,6 +306,31 @@ class TransferWorkflowTest {
                 .setWorkflowRunTimeout(Duration.ofHours(1))
                 .build())
         .run(UUID.randomUUID());
+  }
+
+  /**
+   * Eski kod sonucu yazmış, sonra yerini yeni koda bırakmıştır. Temporal sonuca kadar geçmişi
+   * oynatır ve en eski sürümü söyler; ondan sonra sorulan sürüm artık yenisidir.
+   */
+  private final class OldCode extends WorkerInterceptorBase {
+
+    @Override
+    public WorkflowInboundCallsInterceptor interceptWorkflow(WorkflowInboundCallsInterceptor next) {
+      return new WorkflowInboundCallsInterceptorBase(next) {
+        @Override
+        public void init(WorkflowOutboundCallsInterceptor outbound) {
+          super.init(
+              new WorkflowOutboundCallsInterceptorBase(outbound) {
+                @Override
+                public int getVersion(String changeId, int minSupported, int maxSupported) {
+                  return startedByOldCode && !activities.outcomeRecorded()
+                      ? minSupported
+                      : super.getVersion(changeId, minSupported, maxSupported);
+                }
+              });
+        }
+      };
+    }
   }
 
   private final class FakeActivities
@@ -359,6 +404,10 @@ class TransferWorkflowTest {
     @Override
     public void requireAttention(UUID transferId) {
       calls.add("requireAttention");
+    }
+
+    private boolean outcomeRecorded() {
+      return calls.stream().anyMatch(call -> call.matches("complete|(reject|fail) .*"));
     }
 
     private void reset() {

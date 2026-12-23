@@ -3,7 +3,6 @@ package com.bank.transfer.workflow;
 import static com.bank.transfer.workflow.FakeParticipants.CAPTURE;
 import static com.bank.transfer.workflow.FakeParticipants.FRAUD_CHECK;
 import static com.bank.transfer.workflow.FakeParticipants.HOLD;
-import static com.bank.transfer.workflow.FakeParticipants.NOTIFICATION;
 import static com.bank.transfer.workflow.FakeParticipants.PAYMENT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -90,7 +89,7 @@ class WorkflowStarterIT {
 
     assertThat(transfers.get(id.toString()).json("/status")).isEqualTo("PENDING");
     temporal.start();
-    awaitNotified(id);
+    awaitCompleted(id);
     assertEachStepRanOnce(id);
   }
 
@@ -99,7 +98,7 @@ class WorkflowStarterIT {
   void ac39_transferIsAcceptedWhileTemporalDoesNotAnswer() {
     temporal.start();
     var transfers = clientOf(startApplication());
-    awaitNotified(createWithinFiveSeconds(transfers));
+    awaitCompleted(createWithinFiveSeconds(transfers));
     var docker = DockerClientFactory.instance().client();
 
     docker.pauseContainerCmd(temporal.getContainerId()).exec();
@@ -111,7 +110,7 @@ class WorkflowStarterIT {
       docker.unpauseContainerCmd(temporal.getContainerId()).exec();
     }
 
-    awaitNotified(id);
+    awaitCompleted(id);
     assertEachStepRanOnce(id);
   }
 
@@ -123,7 +122,7 @@ class WorkflowStarterIT {
 
     startApplication();
 
-    awaitNotified(id);
+    awaitCompleted(id);
     assertEachStepRanOnce(id);
   }
 
@@ -133,7 +132,7 @@ class WorkflowStarterIT {
     temporal.start();
     var application = startApplication();
     var id = createWithinFiveSeconds(clientOf(application));
-    awaitNotified(id);
+    awaitCompleted(id);
     var firstRun = runId(application, id);
 
     jdbc.sql("UPDATE transfer SET workflow_started = false").update();
@@ -151,7 +150,7 @@ class WorkflowStarterIT {
 
     var ids = Stream.generate(WorkflowStarterIT::saveWithoutStarting).limit(20).toList();
 
-    ids.forEach(this::awaitNotified);
+    ids.forEach(this::awaitCompleted);
     ids.forEach(this::awaitWorkflowStarted);
     ids.forEach(this::assertEachStepRanOnce);
   }
@@ -224,8 +223,8 @@ class WorkflowStarterIT {
     return id;
   }
 
-  private void awaitNotified(UUID id) {
-    awaitTrue("status = 'COMPLETED' AND notification_status = 'SENT'", id);
+  private void awaitCompleted(UUID id) {
+    awaitTrue("status = 'COMPLETED'", id);
   }
 
   private void awaitWorkflowStarted(UUID id) {
@@ -243,8 +242,7 @@ class WorkflowStarterIT {
   }
 
   private void assertEachStepRanOnce(UUID id) {
-    assertThat(PARTICIPANTS.callsFor(id))
-        .containsExactly(FRAUD_CHECK, HOLD, PAYMENT, CAPTURE, NOTIFICATION);
+    assertThat(PARTICIPANTS.callsFor(id)).containsExactly(FRAUD_CHECK, HOLD, PAYMENT, CAPTURE);
   }
 
   private static String runId(ConfigurableApplicationContext application, UUID id) {

@@ -33,6 +33,7 @@ final class RetryPolicies {
   /** Uyarı ile sonraki deneme arasındaki bekleme; aralık uyarı yüzünden kısalmaz. */
   static final Duration WAIT_AFTER_ALERT = LONGEST_WAIT;
 
+  /** Yalnızca eski havalelerin bildirim adımı. */
   static final ActivityOptions NOTIFICATION =
       options(
           Duration.ofSeconds(5),

@@ -5,6 +5,8 @@ import static org.awaitility.Awaitility.await;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -106,11 +108,36 @@ final class TransferProcesses {
         .update();
   }
 
-  /** {@code COMPLETED - SENT} gibi: durum, hata kodu, bildirim. */
+  /** Bağlantı kapanana kadar havalenin sonucu yazılamaz; yazmaya çalışan bekler. */
+  Connection blockOutcomeOf(UUID id) throws SQLException {
+    // İşaret de aynı satıra yazılır; kilitlenirse uygulama başka havale başlatamaz.
+    await()
+        .until(() ->
+            jdbc.sql("SELECT workflow_started FROM transfer WHERE id = :id")
+                .param("id", id)
+                .query(Boolean.class)
+                .single());
+    var connection = postgres.createConnection("");
+    connection.setAutoCommit(false);
+    try (var lock = connection.prepareStatement("SELECT 1 FROM transfer WHERE id = ? FOR UPDATE")) {
+      lock.setObject(1, id);
+      lock.execute();
+    }
+    return connection;
+  }
+
+  boolean isWaitingToWrite() {
+    return jdbc.sql("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock')")
+        .query(Boolean.class)
+        .single();
+  }
+
+  /** {@code COMPLETED - 1 olay} gibi: durum, hata kodu, {@code outbox}'taki olay sayısı. */
   String stateOf(UUID id) {
     return jdbc.sql(
             """
-            SELECT concat_ws(' ', status, coalesce(failure_code, '-'), notification_status)
+            SELECT concat_ws(' ', status, coalesce(failure_code, '-'),
+                             (SELECT count(*) FROM outbox WHERE aggregateid = :id::text), 'olay')
             FROM transfer WHERE id = :id
             """)
         .param("id", id)

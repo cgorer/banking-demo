@@ -5,11 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties("participants")
 record ParticipantProperties(
-    Duration connectTimeout,
-    Endpoint account,
-    Endpoint fraud,
-    Endpoint fastGateway,
-    Endpoint notification) {
+    Duration connectTimeout, Endpoint account, Endpoint fraud, Endpoint fastGateway) {
 
   record Endpoint(String baseUrl, Duration responseTimeout) {}
 }

@@ -3,7 +3,6 @@ package com.bank.transfer.workflow;
 import static com.bank.transfer.workflow.FakeParticipants.CAPTURE;
 import static com.bank.transfer.workflow.FakeParticipants.FRAUD_CHECK;
 import static com.bank.transfer.workflow.FakeParticipants.HOLD;
-import static com.bank.transfer.workflow.FakeParticipants.NOTIFICATION;
 import static com.bank.transfer.workflow.FakeParticipants.PAYMENT;
 import static com.bank.transfer.workflow.FakeParticipants.RELEASE;
 import static com.bank.transfer.workflow.FakeParticipants.problem;
@@ -30,8 +29,7 @@ class TemporaryFailureIT extends WorkflowScenario {
     var id = runToCompletion();
 
     assertThat(PARTICIPANTS.callsFor(id))
-        .containsExactly(
-            FRAUD_CHECK, FRAUD_CHECK, FRAUD_CHECK, HOLD, PAYMENT, CAPTURE, NOTIFICATION);
+        .containsExactly(FRAUD_CHECK, FRAUD_CHECK, FRAUD_CHECK, HOLD, PAYMENT, CAPTURE);
     assertThat(transfers.get(id.toString()).json("/status")).isEqualTo("COMPLETED");
   }
 
@@ -42,7 +40,7 @@ class TemporaryFailureIT extends WorkflowScenario {
     var id = runToCompletion();
 
     assertThat(PARTICIPANTS.callsFor(id))
-        .containsExactly(FRAUD_CHECK, HOLD, HOLD, HOLD, HOLD, RELEASE, NOTIFICATION);
+        .containsExactly(FRAUD_CHECK, HOLD, HOLD, HOLD, HOLD, RELEASE);
     var transfer = transfers.get(id.toString());
     assertThat(transfer.json("/status")).isEqualTo("FAILED");
     assertThat(transfer.json("/failureCode")).isEqualTo("ACCOUNT_UNAVAILABLE");
@@ -55,7 +53,7 @@ class TemporaryFailureIT extends WorkflowScenario {
     var id = runToCompletion();
 
     assertThat(PARTICIPANTS.callsFor(id))
-        .containsExactly(FRAUD_CHECK, HOLD, PAYMENT, PAYMENT, CAPTURE, NOTIFICATION);
+        .containsExactly(FRAUD_CHECK, HOLD, PAYMENT, PAYMENT, CAPTURE);
     assertThat(transfers.get(id.toString()).json("/status")).isEqualTo("COMPLETED");
   }
 

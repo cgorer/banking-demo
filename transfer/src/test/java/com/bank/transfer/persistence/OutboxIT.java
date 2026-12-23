@@ -9,6 +9,7 @@ import com.bank.transfer.domain.FailureCode;
 import com.bank.transfer.domain.Iban;
 import com.bank.transfer.domain.IdempotencyKey;
 import com.bank.transfer.domain.TransferOrder;
+import com.bank.transfer.workflow.ParticipantActivities;
 import com.networknt.schema.InputFormat;
 import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SpecificationVersion;
@@ -45,6 +46,7 @@ class OutboxIT {
   private static final String RECEIVER = "TR540006400000000000002001";
 
   @Autowired TransferRepository transfers;
+  @Autowired ParticipantActivities activities;
   @Autowired JdbcClient jdbc;
 
   private final UUID id = UUID.randomUUID();
@@ -138,6 +140,24 @@ class OutboxIT {
     transfers.complete(id);
 
     assertThat(onlyEvent()).isEqualTo(first);
+  }
+
+  /**
+   * Sonucu {@code outbox}'tan önceki kodla yazılmış havalenin olayını eski bildirim adımı yazar.
+   */
+  @Test
+  void ac60_oldNotificationStepWritesTheMissingEvent() throws IOException {
+    transfers.reject(id, FailureCode.FAST_REJECTED);
+    jdbc.sql("DELETE FROM outbox WHERE aggregateid = :id").param("id", id.toString()).update();
+
+    activities.notifyCustomer(id);
+
+    var event = onlyEvent();
+    assertMatchesContract(event);
+    assertThat(event.json().at("/outcome").asString()).isEqualTo("REJECTED");
+    assertThat(event.json().at("/failureCode").asString()).isEqualTo("FAST_REJECTED");
+    activities.notifyCustomer(id);
+    assertThat(onlyEvent()).isEqualTo(event);
   }
 
   /**

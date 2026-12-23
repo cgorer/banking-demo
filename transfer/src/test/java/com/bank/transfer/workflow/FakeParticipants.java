@@ -21,7 +21,7 @@ import java.util.function.Consumer;
 import org.springframework.test.context.DynamicPropertyRegistry;
 
 /**
- * Dört katılımcının yerine geçen tek WireMock sunucusu. Kendisine gelen istekleri ve verdiği
+ * Üç katılımcının yerine geçen tek WireMock sunucusu. Kendisine gelen istekleri ve verdiği
  * cevapları sözleşmeyle doğrular (AC-38).
  */
 final class FakeParticipants implements ServeEventListener {
@@ -32,7 +32,6 @@ final class FakeParticipants implements ServeEventListener {
   static final String QUERY = "GET /payments/{transferId}";
   static final String CAPTURE = "POST /holds/{transferId}/capture";
   static final String RELEASE = "POST /holds/{transferId}/release";
-  static final String NOTIFICATION = "PUT /notifications/{transferId}";
 
   private static final String OUTSIDE_CONTRACT = "X-Outside-Contract";
   private static final String UUID_PATTERN = "[0-9a-f-]{36}";
@@ -40,8 +39,7 @@ final class FakeParticipants implements ServeEventListener {
       Map.of(
           "fraud-checks", OpenApiContract.load("fraud"),
           "holds", OpenApiContract.load("account"),
-          "payments", OpenApiContract.load("fast-gateway"),
-          "notifications", OpenApiContract.load("notification"));
+          "payments", OpenApiContract.load("fast-gateway"));
 
   private final WireMockServer server =
       new WireMockServer(
@@ -61,7 +59,7 @@ final class FakeParticipants implements ServeEventListener {
 
   void register(DynamicPropertyRegistry registry) {
     server.start();
-    for (var name : List.of("account", "fraud", "fast-gateway", "notification")) {
+    for (var name : List.of("account", "fraud", "fast-gateway")) {
       registry.add("participants." + name + ".base-url", server::baseUrl);
     }
   }
@@ -82,7 +80,6 @@ final class FakeParticipants implements ServeEventListener {
     answer(QUERY, problem(404, "PAYMENT_NOT_FOUND"));
     answer(CAPTURE, success("state", "CAPTURED"));
     answer(RELEASE, success("state", "RELEASED"));
-    answer(NOTIFICATION, success("status", "SENT"));
   }
 
   void answer(String operation, ResponseDefinitionBuilder answer) {
