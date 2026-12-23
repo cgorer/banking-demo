@@ -1,0 +1,41 @@
+server:
+  port: 8582
+
+spring:
+  application:
+    name: stock
+  grpc:
+    server:
+      port: 9582
+      shutdown:
+        # Cevap verilmeyen çağrılar kapanışı bekletmesin.
+        grace-period: 0s
+      # Sağlık HTTP'den okunur (/actuator/health).
+      health:
+        enabled: false
+  jackson:
+    deserialization:
+      # "times": 1.5 sessizce 1 olmasın.
+      accept-float-as-int: false
+    datatype:
+      enum:
+        # Sayıyı enum sırası sayma: "mode": 1 geçersizdir.
+        fail-on-numbers-for-enums: true
+  datasource:
+    # Compose ve canlı ortam SPRING_DATASOURCE_* değişkenleriyle ezer.
+    url: jdbc:postgresql://localhost:15582/stock
+    username: stock
+    password: stock
+    hikari:
+      # Çağıranın 5 sn'lik cevap süresinden kısa: veritabanı yoksa zamanında 503 dönebilelim.
+      connection-timeout: 1000
+
+management:
+  endpoint:
+    health:
+      show-components: always
+
+# Her satırda emrin kimliği; emir dışındaki satırlarda [-].
+logging:
+  pattern:
+    correlation: "[%X{orderId:--}] "

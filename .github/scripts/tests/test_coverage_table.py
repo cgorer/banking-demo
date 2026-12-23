@@ -78,11 +78,11 @@ class TableTest(unittest.TestCase):
     def test_lists_services_that_did_not_run_and_that_failed(self):
         text = table(["account", "fraud"], {"account": counts(90, 80)}, {}, None)
 
-        self.assertIn("Testi çalışmayan servisler: fast-gateway, notification, transfer", text)
+        self.assertIn("Testi çalışmayan servisler: fast-gateway, notification, stock, transfer", text)
         self.assertIn("Sonucu alınamayan servisler (testi düştü): fraud", text)
 
     def test_says_nothing_about_missing_services_when_all_ran(self):
-        services = ["account", "fast-gateway", "fraud", "notification", "transfer"]
+        services = ["account", "fast-gateway", "fraud", "notification", "stock", "transfer"]
 
         text = table(services, dict.fromkeys(services, counts(90, 80)), {}, None)
 

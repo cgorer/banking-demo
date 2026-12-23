@@ -1,0 +1,5 @@
+# Her test bağlamı kendi gRPC portunu açar; açık Compose ortamıyla çakışmaz.
+spring:
+  grpc:
+    server:
+      port: 0

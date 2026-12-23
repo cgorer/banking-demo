@@ -22,6 +22,7 @@
     <module>fast-gateway</module>
     <module>fraud</module>
     <module>notification</module>
+    <module>stock</module>
     <module>transfer</module>
   </modules>
 
