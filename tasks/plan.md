@@ -1,6 +1,6 @@
 # Uygulama Planı: FAST Havale Sistemi — V1
 
-Kaynak spec: `SPEC.md` ve onu değiştiren `SPEC-temporal.md` (metinde "T"; çelişirlerse o geçerlidir). Aşama 6: `SPEC-hisse.md`. Aşama 7: `SPEC.md` 18. bölüm
+Kaynak spec: `SPEC.md` ve onu değiştiren `SPEC-temporal.md` (metinde "T"; çelişirlerse o geçerlidir). Aşama 6: `SPEC-hisse.md`. Aşama 7: `SPEC.md` 18. bölüm. Aşama 8: `SPEC.md` 19. bölüm
 
 Görevler GitHub Issues'da izlenir: [huseyinbabal/banking-demo](https://github.com/huseyinbabal/banking-demo/issues). Durum, kabul kriterleri ve doğrulama adımları oradadır; bu dosya yalnızca sırayı, teknik kararları ve riskleri tutar. `tasks/todo.md` yoktur.
 
@@ -45,28 +45,59 @@ flowchart LR
     64 --> 20
     61 --> 47
     62 --> 49
+    69 --> 70 --> 72
+    69 --> 71 --> 72
+    71 --> 73 --> 74
+    72 --> 74 --> 76
+    71 --> 75 --> 76
+    76 --> 77
+    77 --> 61
+    77 --> 44
+    77 --> 19
+    77 --> 20
+    73 --> 43
 ```
 
 #1-#18, #32, #33, #58-#60 ve #62 tamamlandı. #19 bekletiliyor (`blocked`); yarım işi `feat/19-uctan-uca-hatalar` dalındadır.
 
-**Sıradaki görev: #61.** Öncelik sırası: Aşama 7 (`oncelikli` etiketi, #61'den #64'e), sonra Aşama 6. #20, #19'u; #52 ve #53 de ikisini bekler.
+**Sıradaki görev: #69.** Öncelik sırası: Aşama 8 (`oncelikli` etiketi, #69'dan #77'ye), sonra Aşama 7'nin kalanı (#61, #63, #64), sonra Aşama 6. #20, #19'u; #52 ve #53 de ikisini bekler.
 
-**Paralel yapılabilir:** #11 bitince #12 ile #32; #16 bitince #17, #18 ve #33. #13-#16 aynı workflow kodunu değiştirdiği için sıralıdır. Aşama 7 sıralıdır; her görev bir öncekinin kanıtına dayanır. #43 ve #44 ondan bağımsızdır, istenirse yanında yapılabilir. #44 bitince #45 ve #48, #61 de bitince #47 paraleldir.
+**Paralel yapılabilir:** #11 bitince #12 ile #32; #16 bitince #17, #18 ve #33. #13-#16 aynı workflow kodunu değiştirdiği için sıralıdır. Aşama 8'de #69 bitince #70 ile #71, #71 bitince #73 ile #75 paraleldir; `transfer` geçişleri (#72, #74, #76) sıralıdır. Aşama 7 sıralıdır; her görev bir öncekinin kanıtına dayanır. #44 bitince #45 ve #48, #61 de bitince #47 paraleldir.
 
 ## Görevler
 
-Liste yapılış sırasındadır: önce Aşama 7, sonra diğer açık görevler.
+Liste yapılış sırasındadır: önce Aşama 8, sonra Aşama 7'nin kalanı, sonra diğer açık görevler.
 
-### [Aşama 7: Bildirim Kafka üzerinden](https://github.com/huseyinbabal/banking-demo/milestone/7) — öncelikli
+### [Aşama 8: Servisler arası gRPC](https://github.com/huseyinbabal/banking-demo/milestone/8) — öncelikli
 
-Numarası büyük olsa da Aşama 6'dan ve bekletilen #19'dan önce yapılır. Kaynak: `SPEC.md` 18. bölüm.
+Kaynak: `SPEC.md` 19. bölüm. Servis servis ilerler: katılımcı gRPC'yi REST'in yanında açar, `transfer` ona geçer, REST uçları en sonda silinir. Her görevin sonunda sistem çalışır.
+
+1. [#69](https://github.com/huseyinbabal/banking-demo/issues/69) Sözleşmeler: `.proto` dosyaları ve kod üretimi
+2. [#70](https://github.com/huseyinbabal/banking-demo/issues/70) Transfer: gRPC kanalı ve cevap sınıflandırma (önce: #69)
+3. [#71](https://github.com/huseyinbabal/banking-demo/issues/71) Fraud: gRPC sunucusu (önce: #69)
+4. [#72](https://github.com/huseyinbabal/banking-demo/issues/72) Transfer: fraud kontrolü gRPC ile (önce: #70, #71)
+5. [#73](https://github.com/huseyinbabal/banking-demo/issues/73) Account: gRPC sunucusu (önce: #71)
+6. [#74](https://github.com/huseyinbabal/banking-demo/issues/74) Transfer: bloke, capture ve release gRPC ile (önce: #72, #73)
+7. [#75](https://github.com/huseyinbabal/banking-demo/issues/75) Fast-gateway: gRPC sunucusu (önce: #71)
+8. [#76](https://github.com/huseyinbabal/banking-demo/issues/76) Transfer: FAST gönderimi ve sorgusu gRPC ile (önce: #74, #75)
+9. [#77](https://github.com/huseyinbabal/banking-demo/issues/77) Servisler arası REST uçlarını kaldır (önce: #76)
+
+Kontrol noktası 1 (#70 sonrası): AC-62 yeşildir; "bağlanılamadı" ile "istek işlendi, bağlantı koptu" ayrılamıyorsa geçişe başlanmaz.
+
+Kontrol noktası 2 (#72 sonrası): ilk gerçek geçiş gözden geçirilir; sunucu ve test kalıbı diğer servislere örnek olarak onaylanır.
+
+Kontrol noktası 3 (#76 sonrası, REST silinmeden): AC-62..AC-67 yeşildir; belirsiz FAST sonucunda release çağıran yol yoktur.
+
+### [Aşama 7: Bildirim Kafka üzerinden](https://github.com/huseyinbabal/banking-demo/milestone/7)
+
+Kalan görevler Aşama 8'den sonra, Aşama 6'dan önce yapılır. Kaynak: `SPEC.md` 18. bölüm.
 
 1. [#58](https://github.com/huseyinbabal/banking-demo/issues/58) Transfer: havale sonucunu olay olarak outbox'a yaz
 2. [#59](https://github.com/huseyinbabal/banking-demo/issues/59) Kafka ve Debezium: olay outbox'tan topic'e ulaşır (önce: #58)
 3. [#60](https://github.com/huseyinbabal/banking-demo/issues/60) Notification: bildirimi Kafka'dan oluştur (önce: #59)
-4. [#61](https://github.com/huseyinbabal/banking-demo/issues/61) Notification: bozuk mesaj ve veritabanı kesintisi (önce: #60)
+4. [#61](https://github.com/huseyinbabal/banking-demo/issues/61) Notification: bozuk mesaj ve veritabanı kesintisi (önce: #60, #77)
 5. [#62](https://github.com/huseyinbabal/banking-demo/issues/62) Transfer: bildirim çağrısını workflow'dan çıkar (#61'den önce yapıldı)
-6. [#63](https://github.com/huseyinbabal/banking-demo/issues/63) Uçtan uca: bildirim yolundaki servisler kapalıyken havale (önce: #62)
+6. [#63](https://github.com/huseyinbabal/banking-demo/issues/63) Uçtan uca: bildirim yolundaki servisler kapalıyken havale (önce: #61, #62)
 7. [#64](https://github.com/huseyinbabal/banking-demo/issues/64) Eski bildirim ucunu ve `notificationStatus`'u kaldır (önce: #63)
 
 Kontrol noktası 1 (#59 sonrası): bir havalenin olayı gerçek Debezium ile `transfer.events`'te görülür. Çalışmazsa sürüm kararı burada verilir, #60'a geçilmez.
@@ -117,15 +148,15 @@ Kontrol noktası: AC-03..AC-24 ve AC-42 yeşil; SPEC 4.2 karar tablosu ile workf
 - [#17](https://github.com/huseyinbabal/banking-demo/issues/17) Çökmeden sonra devam etme (önce: #16)
 - [#18](https://github.com/huseyinbabal/banking-demo/issues/18) Birden fazla orchestrator örneği (önce: #16, #32)
 - [#33](https://github.com/huseyinbabal/banking-demo/issues/33) Kayıtlı workflow geçmişleriyle uyumluluk testi (önce: #16)
-- [#19](https://github.com/huseyinbabal/banking-demo/issues/19) Uçtan uca kritik hatalar (önce: #17, #18)
-- [#20](https://github.com/huseyinbabal/banking-demo/issues/20) Genel tutarlılık testi, README ve spec birleştirme (önce: #19, #33, #64)
+- [#19](https://github.com/huseyinbabal/banking-demo/issues/19) Uçtan uca kritik hatalar (önce: #17, #18, #77)
+- [#20](https://github.com/huseyinbabal/banking-demo/issues/20) Genel tutarlılık testi, README ve spec birleştirme (önce: #19, #33, #64, #77)
 
-Kontrol noktası: AC-01..AC-43 (AC-24 hariç) ve AC-52..AC-60'ın her biri en az bir testle eşleşir; `./mvnw clean verify` temiz geçer; son inceleme.
+Kontrol noktası: AC-01..AC-43 (AC-24 hariç) ve AC-52..AC-68'in her biri en az bir testle eşleşir; `./mvnw clean verify` temiz geçer; son inceleme.
 
 ### [Aşama 6: Hisse alımı](https://github.com/huseyinbabal/banking-demo/milestone/6)
 
-- [#43](https://github.com/huseyinbabal/banking-demo/issues/43) Account: üç örnekle eş zamanlı bloke
-- [#44](https://github.com/huseyinbabal/banking-demo/issues/44) Hisse alımı sözleşmeleri
+- [#43](https://github.com/huseyinbabal/banking-demo/issues/43) Account: üç örnekle eş zamanlı bloke (önce: #73)
+- [#44](https://github.com/huseyinbabal/banking-demo/issues/44) Hisse alımı sözleşmeleri (önce: #77)
 - [#45](https://github.com/huseyinbabal/banking-demo/issues/45) Stock servisi: emir ve sorgulama (önce: #44)
 - [#46](https://github.com/huseyinbabal/banking-demo/issues/46) Stock servisi: cevap vermeyen modlar (önce: #45)
 - [#47](https://github.com/huseyinbabal/banking-demo/issues/47) Notification: hisse emri sonucu (önce: #44, #61)
@@ -158,7 +189,8 @@ Denenmemiş tasarım kararları:
 - Hata yolları gelene kadar (#13-#16) başarılı olmayan her adım havaleyi incelemeye alır; release yapılmaz.
 - `e2e-tests`, `compose.yaml`'ı değil Testcontainers'ı kullanır; geliştiricinin açık ortamıyla port çakışmaz.
 - Aynı bakiyeyi paylaşan işlemler `account`'taki satır kilidiyle sıraya girer; Redis yoktur (`SPEC-hisse.md` 3).
-- Uçtan uca testte her orchestrator örneği farklı bir `account` örneğine yönlendirilir. Tek ada bağlanan istemci açık bağlantıyı yeniden kullanır ve hep aynı örneğe gidebilir.
+- `account` örneklerine yük, istemcideki `round_robin` ile dağılır (19.3.4, #74); örneklere elle yönlendirme gerekmez.
+- gRPC'de "bağlanılamadı", hatanın neden zincirindeki `ConnectException` ile anlaşılır. grpc-java 1.84.1 ile gerçek bağlantılarda ölçüldü (19.3.3); belgelenmiş bir söz olmadığından #70 her derlemede sınar.
 - Bildirim yolu taşınırken REST ve Kafka bir süre birlikte çalışacaktı (#60-#61); istek üzerine REST çağrısı #60 ile aynı PR'da kalktı. Sürmekte olan eski havalelerin bildirimi kaybolmaz: olayları eski bildirim adımında `outbox`'a yazılır.
 - Debezium yalnızca `e2e-tests`'te açılır; `transfer` testleri `outbox` satırına, `notification` testleri gerçek Kafka'ya bakar (18.5).
 
@@ -180,6 +212,9 @@ Denenmemiş tasarım kararları:
 | Güncelleme sırasında süren havalenin bildirimsiz kalması | Yüksek | #62 sürümü sonucun yazılmasından önce ayırır; eski yol `outbox`'a yazar (18.3.6, AC-60). |
 | Debezium kapalıyken biriken WAL'ın `transfer-db` diskini doldurması | Yüksek | `max_slot_wal_keep_size=1GB` (#59). |
 | Aynı dosyalarda çakışma: #59 `compose.yaml`'ı, #59 ve #63 #19'un dalındaki e2e ortamını değiştirir | Düşük | Commit edilmemiş yerel `compose.yaml` değişikliği korunur; #19'a dönülünce dal güncellenir. |
+| gRPC'nin `UNAVAILABLE` kodunun hem bağlanılamayan hem işlenip kopan istekte gelmesi | Yüksek | #70 geçişten önce gerçek ağda kanıtlar; şüphede `UNKNOWN`. FAST en son geçer (#76). |
+| #61'in ertelenmesi: `notification-db` kapalıyken ya da bozuk mesajda bildirim atlanabilir | Orta | Para etkilenmez, olay `outbox`'ta kalır. Aşama 8 biter bitmez #61 yapılır. |
+| `protoc` ve gRPC eklentisinin Mac ile Docker derlemesinde farklı davranması | Orta | #69 ikisinde de dener. |
 
 ## Açık sorular
 
