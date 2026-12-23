@@ -1,5 +1,10 @@
 package com.bank.e2e;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import com.github.dockerjava.api.DockerClient;
+import com.github.dockerjava.api.model.ExposedPort;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.net.URI;
@@ -14,6 +19,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.wait.strategy.Wait;
@@ -37,7 +43,15 @@ final class BankingEnvironment {
       new GenericContainer<>("temporalio/temporal:1.11.0")
           .withNetwork(network)
           .withNetworkAliases("temporal")
-          .withCommand("server", "start-dev", "--ip", "0.0.0.0", "--headless")
+          // Veri dosyada: durdurulup başlatılınca süren havaleler kaybolmaz.
+          .withCommand(
+              "server",
+              "start-dev",
+              "--ip",
+              "0.0.0.0",
+              "--headless",
+              "--db-filename",
+              "/home/temporal/temporal.db")
           .waitingFor(Wait.forSuccessfulCommand("temporal operator cluster health"));
 
   final Service account = new Service("account", 8182);
@@ -77,6 +91,59 @@ final class BankingEnvironment {
     account.execute(
         "INSERT INTO account (iban, balance) VALUES ('%s', %s)".formatted(iban, balance));
     return iban;
+  }
+
+  /**
+   * @return karşı bankada, simülatörün verilen modla davranacağı yeni bir IBAN
+   */
+  String receiver(String behavior) {
+    var iban = iban("0006400000%012d".formatted(ACCOUNT_NUMBERS.getAndIncrement()));
+    setBehavior(iban, behavior);
+    return iban;
+  }
+
+  /**
+   * @param behavior {@code {"mode":"DROP_NO_RESPONSE","times":1}} gibi
+   */
+  void setBehavior(String receiver, String behavior) {
+    var response =
+        exchange(
+            HttpRequest.newBuilder(fastGateway.uri("/simulator/behaviors/" + receiver))
+                .header("Content-Type", "application/json")
+                .PUT(BodyPublishers.ofString(behavior))
+                .build());
+    if (response.status() != 204) {
+      throw new AssertionError(response);
+    }
+  }
+
+  void stopTemporal() {
+    docker().stopContainerCmd(temporal.getContainerId()).exec();
+  }
+
+  /** Testin durdurduğu ya da öldürdüğü ne varsa açar ve hazır olmasını bekler. */
+  void startStopped() {
+    startIfStopped(temporal);
+    for (var service : List.of(account, fraud, fastGateway, notification, transfer)) {
+      if (startIfStopped(service.application)) {
+        await()
+            .atMost(Duration.ofSeconds(90))
+            .untilAsserted(
+                () -> assertThat(service.get("/actuator/health").status()).isEqualTo(200));
+      }
+    }
+  }
+
+  private static boolean startIfStopped(GenericContainer<?> container) {
+    if (container.getCurrentContainerInfo().getState().getRunning()) {
+      return false;
+    }
+    docker().startContainerCmd(container.getContainerId()).exec();
+    return true;
+  }
+
+  private static DockerClient docker() {
+    return DockerClientFactory.instance().client();
   }
 
   /** Türkiye IBAN'ının kontrol basamakları: "TR00" sona, harfler sayıya (T=29, R=27) çevrilir. */
@@ -132,9 +199,23 @@ final class BankingEnvironment {
               .build());
     }
 
+    /** {@code SIGTERM}: servis elindeki işi bitirip kapanır. */
+    void stop() {
+      docker().stopContainerCmd(application.getContainerId()).exec();
+    }
+
+    /** {@code SIGKILL}: servis o anda ölür. */
+    void kill() {
+      docker().killContainerCmd(application.getContainerId()).exec();
+    }
+
+    long countInLog(String text) {
+      return application.getLogs().lines().filter(line -> line.contains(text)).count();
+    }
+
     /** Sorgunun ilk sütunu. */
     List<String> query(String sql) {
-      try (var connection = database.createConnection("");
+      try (var connection = database.createConnection("?loginTimeout=10");
           var rows = connection.createStatement().executeQuery(sql)) {
         var values = new ArrayList<String>();
         while (rows.next()) {
@@ -147,7 +228,7 @@ final class BankingEnvironment {
     }
 
     private void execute(String sql) {
-      try (var connection = database.createConnection("");
+      try (var connection = database.createConnection("?loginTimeout=10");
           var statement = connection.createStatement()) {
         statement.executeUpdate(sql);
       } catch (SQLException e) {
@@ -155,9 +236,20 @@ final class BankingEnvironment {
       }
     }
 
+    /** Yeniden başlayan konteynerin dış portu değişir; bu yüzden her seferinde sorulur. */
     private URI uri(String path) {
+      var bindings =
+          application
+              .getCurrentContainerInfo()
+              .getNetworkSettings()
+              .getPorts()
+              .getBindings()
+              .get(ExposedPort.tcp(port));
+      if (bindings == null) {
+        throw new AssertionError("Konteyner çalışmıyor, port " + port);
+      }
       return URI.create(
-          "http://%s:%d%s".formatted(application.getHost(), application.getMappedPort(port), path));
+          "http://%s:%s%s".formatted(application.getHost(), bindings[0].getHostPortSpec(), path));
     }
   }
 
