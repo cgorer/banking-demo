@@ -82,6 +82,11 @@ jobs:
           distribution: temurin
           java-version: 25
           cache: maven
+          # Aynı anahtarda önbelleği ilk biten iş yazar ve bir daha güncellenmez; lint'inkinde JaCoCo
+          # ve test eklentileri yoktur. Dosya listesi farklı olunca her iş kendi önbelleğini tutar.
+          cache-dependency-path: |
+            pom.xml
+            ${{ matrix.service }}/pom.xml
       # Biçimi lint işi denetler; burada da düşerse testin sonucu görülmezdi.
       - name: Birim ve entegrasyon testleri
         run: ./mvnw -B -ntp -pl "$SERVICE" verify -Pcoverage -Dspotless.check.skip=true
@@ -196,6 +201,9 @@ jobs:
           distribution: temurin
           java-version: 25
           cache: maven
+          cache-dependency-path: |
+            **/pom.xml
+            .github/workflows/ci.yml
       # Uçtan uca testler servisleri jar'larından açar. Onların testleri kendi işlerinde çalışır.
       - name: Servisleri paketle
         run: ./mvnw -B -ntp -pl '!e2e-tests' install -Dmaven.test.skip=true -Dspotless.check.skip=true
