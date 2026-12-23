@@ -1,0 +1,107 @@
+# SPEC 20. bölüm. Birleştirme için yalnızca en alttaki `ci` işine bakılır.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Yazma yetkisi gereken iş bunu kendisi ister.
+permissions:
+  contents: read
+
+# PR'a yeni commit gelince eskisi iptal olur; main'de her commit kendi grubundadır.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      services: ${{ steps.affected.outputs.services }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      # PR'da çekilen commit, PR'ın hedef dalla birleşmiş hâlidir; ilk ebeveyni hedef daldır.
+      - name: Etkilenen servisleri bul
+        id: affected
+        shell: bash # pipefail: git düşerse boş liste "etkilenen yok" sanılmasın
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            services=$(git diff --name-only --no-renames -z HEAD^1 HEAD \
+              | python3 .github/scripts/affected_services.py)
+          else
+            services=$(python3 .github/scripts/affected_services.py --all)
+          fi
+          echo "services=$services" | tee -a "$GITHUB_OUTPUT"
+
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+      - name: CI betiklerinin testleri
+        run: python3 -m unittest discover .github/scripts/tests
+      # Uçtan uca testler PR'da çalışmaz; en azından derlendikleri burada görülür.
+      - name: Biçim ve derleme
+        run: ./mvnw -B -ntp spotless:check test-compile
+
+  test:
+    name: test (${{ matrix.service }})
+    needs: changes
+    if: needs.changes.outputs.services != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.changes.outputs.services) }}
+    env:
+      SERVICE: ${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+      # Biçimi lint işi denetler; burada da düşerse testin sonucu görülmezdi.
+      - name: Birim ve entegrasyon testleri
+        run: ./mvnw -B -ntp -pl "$SERVICE" verify -Dspotless.check.skip=true
+      - name: Raporları sakla
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-raporlari-${{ matrix.service }}
+          path: |
+            ${{ matrix.service }}/target/surefire-reports/
+            ${{ matrix.service }}/target/failsafe-reports/
+            ${{ matrix.service }}/target/*.log
+          if-no-files-found: ignore
+
+  # Atlanan iş sorun değildir; düşen ya da iptal edilen iş kırmızıdır.
+  ci:
+    needs: [changes, lint, test]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Bütün işlerin sonucu
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          python3 -c 'import json, os, sys; sys.exit(any(r not in ("success", "skipped") for r in json.loads(os.environ["RESULTS"])))'
