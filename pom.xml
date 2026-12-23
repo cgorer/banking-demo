@@ -59,6 +59,20 @@
   </dependencyManagement>
 
   <build>
+    <pluginManagement>
+      <plugins>
+        <!-- Her servis contracts/ altındaki .proto dosyalarından kendi kodunu üretir. -->
+        <plugin>
+          <groupId>io.github.ascopes</groupId>
+          <artifactId>protobuf-maven-plugin</artifactId>
+          <configuration>
+            <sourceDirectories>
+              <sourceDirectory>${project.basedir}/../contracts</sourceDirectory>
+            </sourceDirectories>
+          </configuration>
+        </plugin>
+      </plugins>
+    </pluginManagement>
     <plugins>
       <!-- *IT sınıflarını verify aşamasında çalıştırır; *Test sınıfları surefire'dadır. -->
       <plugin>

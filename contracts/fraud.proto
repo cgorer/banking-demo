@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+// Havalenin risk kontrolü. Yalnızca karar üretir, para hareketi yapmaz; bu yüzden telafisi yoktur.
+//
+// İş sonucu, ret dahil, OK cevabının içindedir. gRPC hata kodu yalnızca iş yapılamadığında döner ve
+// google.rpc.ErrorInfo taşır (domain: "bank.fraud"). Ayrıntı taşımayan hata servisten gelmiş
+// sayılmaz, sonucu belirsizdir.
+//
+//   INVALID_ARGUMENT     INVALID_REQUEST          İstek sözleşmeye uymuyor, hiçbir şey kaydedilmedi
+//   FAILED_PRECONDITION  IDEMPOTENCY_CONFLICT     Aynı kimlik farklı içerikle geldi, kayıt değişmedi
+//   UNAVAILABLE          TEMPORARILY_UNAVAILABLE  İstek hiç işlenmedi, güvenle tekrar denenebilir
+//
+// Alan numarası değiştirilmez; silinen numara reserved yapılır.
+package bank.fraud.v1;
+
+option java_multiple_files = true;
+option java_package = "com.bank.fraud.v1";
+
+service FraudService {
+  // Tutar 50000.00'dan büyükse FRAUD_LIMIT_EXCEEDED, alıcı kara listedeyse FRAUD_BLACKLISTED. İkisi
+  // birden geçerliyse FRAUD_LIMIT_EXCEEDED. Karar saklanır ve aynı isteğe aynen tekrarlanır.
+  rpc CheckTransfer(CheckTransferRequest) returns (CheckTransferResponse);
+}
+
+message CheckTransferRequest {
+  // UUID. Aynı zamanda idempotency anahtarıdır.
+  string transfer_id = 1;
+  // Türkiye IBAN'ı, 26 karakter.
+  string receiver_iban = 2;
+  // Sıfırdan büyük TRY tutarı, tam iki ondalıkla: "1250.00".
+  string amount = 3;
+}
+
+// Boş "result" ve UNSPECIFIED ret geçerli sonuç değildir; çağıran belirsiz sayar.
+message CheckTransferResponse {
+  oneof result {
+    Approved approved = 1;
+    Rejection rejection = 2;
+  }
+
+  message Approved {}
+
+  enum Rejection {
+    REJECTION_UNSPECIFIED = 0;
+    FRAUD_LIMIT_EXCEEDED = 1;
+    FRAUD_BLACKLISTED = 2;
+  }
+}

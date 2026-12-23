@@ -5,3 +5,4 @@
 !.mvn
 !*/pom.xml
 !*/src/main
+!contracts/*.proto
