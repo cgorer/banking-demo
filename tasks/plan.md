@@ -55,6 +55,26 @@ flowchart LR
 
 ## Görevler
 
+Liste yapılış sırasındadır: önce Aşama 7, sonra diğer açık görevler.
+
+### [Aşama 7: Bildirim Kafka üzerinden](https://github.com/huseyinbabal/banking-demo/milestone/7) — öncelikli
+
+Numarası büyük olsa da Aşama 6'dan ve bekletilen #19'dan önce yapılır. Kaynak: `SPEC.md` 18. bölüm.
+
+1. [#58](https://github.com/huseyinbabal/banking-demo/issues/58) Transfer: havale sonucunu olay olarak outbox'a yaz
+2. [#59](https://github.com/huseyinbabal/banking-demo/issues/59) Kafka ve Debezium: olay outbox'tan topic'e ulaşır (önce: #58)
+3. [#60](https://github.com/huseyinbabal/banking-demo/issues/60) Notification: bildirimi Kafka'dan oluştur (önce: #59)
+4. [#61](https://github.com/huseyinbabal/banking-demo/issues/61) Notification: bozuk mesaj ve veritabanı kesintisi (önce: #60)
+5. [#62](https://github.com/huseyinbabal/banking-demo/issues/62) Transfer: bildirim çağrısını workflow'dan çıkar (önce: #61)
+6. [#63](https://github.com/huseyinbabal/banking-demo/issues/63) Uçtan uca: bildirim yolundaki servisler kapalıyken havale (önce: #62)
+7. [#64](https://github.com/huseyinbabal/banking-demo/issues/64) Eski bildirim ucunu ve `notificationStatus`'u kaldır (önce: #63)
+
+Kontrol noktası 1 (#59 sonrası): bir havalenin olayı gerçek Debezium ile `transfer.events`'te görülür. Çalışmazsa sürüm kararı burada verilir, #60'a geçilmez.
+
+Kontrol noktası 2 (#61 sonrası): bildirim iki yoldan da gelir ve teke iner; hata tablosu (18.3.4) yeşildir. REST yolu ancak bundan sonra kapanır.
+
+Kontrol noktası 3 (#64 sonrası): AC-52..AC-60 yeşil, `v1-*` geçmişleri değişmeden oynatılır.
+
 ### [Aşama 1: Temel](https://github.com/huseyinbabal/banking-demo/milestone/1)
 
 - [#1](https://github.com/huseyinbabal/banking-demo/issues/1) Maven iskeleti ve ayağa kalkan fraud servisi
@@ -117,24 +137,6 @@ Kontrol noktası: AC-01..AC-43 (AC-24 hariç) ve AC-52..AC-60'ın her biri en az
 - [#53](https://github.com/huseyinbabal/banking-demo/issues/53) Hisse spec'ini ana spec'e işleme (önce: #52, #20)
 
 Kontrol noktası: AC-44..AC-51 yeşil; üç orchestrator ve üç account ile aynı anda gelen 200 istekte bakiye aşılmaz.
-
-### [Aşama 7: Bildirim Kafka üzerinden](https://github.com/huseyinbabal/banking-demo/milestone/7) — öncelikli
-
-Numarası büyük olsa da Aşama 6'dan ve bekletilen #19'dan önce yapılır. Kaynak: `SPEC.md` 18. bölüm.
-
-1. [#58](https://github.com/huseyinbabal/banking-demo/issues/58) Transfer: havale sonucunu olay olarak outbox'a yaz
-2. [#59](https://github.com/huseyinbabal/banking-demo/issues/59) Kafka ve Debezium: olay outbox'tan topic'e ulaşır (önce: #58)
-3. [#60](https://github.com/huseyinbabal/banking-demo/issues/60) Notification: bildirimi Kafka'dan oluştur (önce: #59)
-4. [#61](https://github.com/huseyinbabal/banking-demo/issues/61) Notification: bozuk mesaj ve veritabanı kesintisi (önce: #60)
-5. [#62](https://github.com/huseyinbabal/banking-demo/issues/62) Transfer: bildirim çağrısını workflow'dan çıkar (önce: #61)
-6. [#63](https://github.com/huseyinbabal/banking-demo/issues/63) Uçtan uca: bildirim yolundaki servisler kapalıyken havale (önce: #62)
-7. [#64](https://github.com/huseyinbabal/banking-demo/issues/64) Eski bildirim ucunu ve `notificationStatus`'u kaldır (önce: #63)
-
-Kontrol noktası 1 (#59 sonrası): bir havalenin olayı gerçek Debezium ile `transfer.events`'te görülür. Çalışmazsa sürüm kararı burada verilir, #60'a geçilmez.
-
-Kontrol noktası 2 (#61 sonrası): bildirim iki yoldan da gelir ve teke iner; hata tablosu (18.3.4) yeşildir. REST yolu ancak bundan sonra kapanır.
-
-Kontrol noktası 3 (#64 sonrası): AC-52..AC-60 yeşil, `v1-*` geçmişleri değişmeden oynatılır.
 
 ## Teknik kararlar
 
