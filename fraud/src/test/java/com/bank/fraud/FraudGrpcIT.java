@@ -32,7 +32,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -45,7 +44,6 @@ class FraudGrpcIT {
   private static final String BLACKLISTED = "TR100006400000000000009001";
 
   @LocalGrpcServerPort int grpcPort;
-  @LocalServerPort int httpPort;
   @Autowired JdbcClient jdbc;
 
   private FraudGrpcClient fraud;
@@ -77,6 +75,12 @@ class FraudGrpcIT {
   }
 
   @Test
+  void limitIsReportedWhenReceiverIsAlsoBlacklisted() {
+    assertThat(fraud.check(transferId, BLACKLISTED, "50000.01"))
+        .isEqualTo(rejected(Rejection.FRAUD_LIMIT_EXCEEDED));
+  }
+
+  @Test
   void ac28_repeatedCallReturnsTheSameRejection() {
     var first = fraud.check(transferId, RECEIVER, "50000.01");
 
@@ -95,14 +99,16 @@ class FraudGrpcIT {
     assertThat(savedChecks()).isEqualTo(1);
   }
 
-  /** Geçiş sırasında aynı havale iki yoldan da gelebilir. */
   @Test
-  void ac28_restAndGrpcShareTheDecision() {
-    new FraudCheckClient(httpPort).check(transferId, RECEIVER, "50000.01");
-
-    assertThat(fraud.check(transferId, RECEIVER, "50000.01"))
-        .isEqualTo(rejected(Rejection.FRAUD_LIMIT_EXCEEDED));
-    assertThat(savedChecks()).isEqualTo(1);
+  void ac28_storedApprovalSurvivesLaterBlacklisting() {
+    var receiver = "TR270006400000000000002002";
+    fraud.check(transferId, receiver, "100.00");
+    jdbc.sql("INSERT INTO blacklist (iban) VALUES (?)").param(receiver).update();
+    try {
+      assertThat(fraud.check(transferId, receiver, "100.00")).isEqualTo(APPROVED);
+    } finally {
+      jdbc.sql("DELETE FROM blacklist WHERE iban = ?").param(receiver).update();
+    }
   }
 
   // --- Hatalar (SPEC 19.3.2) ---

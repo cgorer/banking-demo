@@ -31,24 +31,16 @@ class DatabaseDownIT {
   @Test
   void answersTemporarilyUnavailableBeforeTheCallerTimesOut() throws Exception {
     var fastGateway = new FastGatewayClient(port);
-    assertThat(fastGateway.pay(UUID.randomUUID(), RECEIVER, "100.00").status()).isEqualTo(200);
     refuseConnections();
     await().atMost(Duration.ofSeconds(15)).until(() -> fastGateway.health().status() == 503);
     assertThat(fastGateway.health().json("/status")).isEqualTo("DOWN");
 
-    var startedAt = System.nanoTime();
-    var response = fastGateway.pay(UUID.randomUUID(), RECEIVER, "100.00");
-    var elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
-
-    assertThat(response.status()).isEqualTo(503);
-    assertThat(response.json("/code")).isEqualTo("TEMPORARILY_UNAVAILABLE");
-    assertThat(fastGateway.find(UUID.randomUUID().toString()).status()).isEqualTo(503);
-    assertThat(elapsed).isLessThan(Duration.ofSeconds(2));
+    assertThat(fastGateway.setMode(RECEIVER, "REJECT").status()).isEqualTo(503);
 
     try (var payments = new PaymentGrpcClient(grpcPort)) {
-      startedAt = System.nanoTime();
+      var startedAt = System.nanoTime();
       var result = payments.pay(UUID.randomUUID(), RECEIVER, "100.00");
-      elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
+      var elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
 
       assertThat(result).isEqualTo("UNAVAILABLE TEMPORARILY_UNAVAILABLE");
       assertThat(elapsed).isLessThan(Duration.ofSeconds(2));

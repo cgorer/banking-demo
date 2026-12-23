@@ -6,41 +6,40 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
-import java.util.UUID;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Servisi HTTP üzerinden çağırır ve her cevabı sözleşmeyle doğrular (AC-38). */
-class FraudCheckClient {
+class FraudHttpClient {
 
   private static final OpenApiContract CONTRACT = OpenApiContract.load("fraud");
   private static final HttpClient HTTP = HttpClient.newHttpClient();
 
   private final int port;
 
-  FraudCheckClient(int port) {
+  FraudHttpClient(int port) {
     this.port = port;
   }
 
-  Response check(UUID transferId, String receiverIban, String amount) {
-    return send(
-        transferId.toString(),
-        "{\"receiverIban\":\"%s\",\"amount\":\"%s\"}".formatted(receiverIban, amount));
-  }
-
-  Response send(String transferId, String body) {
-    var request =
-        HttpRequest.newBuilder(
-                URI.create("http://localhost:%d/fraud-checks/%s".formatted(port, transferId)))
-            .header("Content-Type", "application/json")
-            .PUT(BodyPublishers.ofString(body))
-            .build();
-    return exchange(request, "/fraud-checks/{transferId}");
+  /** Sözleşmede olmayan bir adresin durum kodu. */
+  int statusOf(String method, String path) {
+    var request = HttpRequest.newBuilder(uri(path)).method(method, BodyPublishers.noBody()).build();
+    try {
+      return HTTP.send(request, BodyHandlers.discarding()).statusCode();
+    } catch (IOException e) {
+      throw new AssertionError(e);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new AssertionError(e);
+    }
   }
 
   /** {@code Accept} göndermez; cevap Actuator'ın kendi medya tipiyle gelir. */
   Response health() {
-    var uri = URI.create("http://localhost:%d/actuator/health".formatted(port));
-    return exchange(HttpRequest.newBuilder(uri).build(), "/actuator/health");
+    return exchange(HttpRequest.newBuilder(uri("/actuator/health")).build(), "/actuator/health");
+  }
+
+  private URI uri(String path) {
+    return URI.create("http://localhost:" + port + path);
   }
 
   private static Response exchange(HttpRequest request, String contractPath) {

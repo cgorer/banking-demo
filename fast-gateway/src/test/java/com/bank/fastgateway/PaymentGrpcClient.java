@@ -26,6 +26,8 @@ import java.util.function.Function;
  */
 class PaymentGrpcClient implements AutoCloseable {
 
+  private static final String SENDER = "TR060006200000000000001001";
+
   static final String NO_ANSWER = "DEADLINE_EXCEEDED";
 
   private static final Metadata.Key<String> LOG_ID =
@@ -45,7 +47,7 @@ class PaymentGrpcClient implements AutoCloseable {
   }
 
   String pay(UUID transferId, String receiverIban, String amount) {
-    return pay(transferId.toString(), FastGatewayClient.SENDER, receiverIban, amount);
+    return pay(transferId.toString(), SENDER, receiverIban, amount);
   }
 
   String pay(String transferId, String senderIban, String receiverIban, String amount) {
@@ -54,7 +56,7 @@ class PaymentGrpcClient implements AutoCloseable {
 
   /** Orchestrator gibi, {@code patience} dolunca vazgeçer. */
   String payWithin(Duration patience, UUID transferId, String receiverIban) {
-    return pay(transferId.toString(), FastGatewayClient.SENDER, receiverIban, "100.00", patience);
+    return pay(transferId.toString(), SENDER, receiverIban, "100.00", patience);
   }
 
   private String pay(

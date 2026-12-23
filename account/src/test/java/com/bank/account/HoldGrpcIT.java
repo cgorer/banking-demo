@@ -127,15 +127,38 @@ class HoldGrpcIT {
     assertBalances("5000.00", "300.00");
   }
 
-  /** Geçiş sırasında aynı havale iki yoldan da gelebilir. */
   @Test
-  void restAndGrpcShareTheHold() {
-    rest.placeHold(transferId, IBAN, "100.00");
+  void ac29_rejectionSurvivesALaterOpeningOfTheAccount() {
+    holds.place(transferId, UNKNOWN_IBAN, "100.00");
+    jdbc.sql("INSERT INTO account (iban, balance) VALUES (?, 1000)").param(UNKNOWN_IBAN).update();
+    try {
+      assertThat(holds.place(transferId, UNKNOWN_IBAN, "100.00")).isEqualTo("ACCOUNT_NOT_FOUND");
+    } finally {
+      jdbc.sql("DELETE FROM account WHERE iban = ?").param(UNKNOWN_IBAN).update();
+    }
+  }
+
+  @Test
+  void theWholeAvailableBalanceCanBeHeld() {
+    assertThat(holds.place(transferId, IBAN, "700.00")).isEqualTo("PLACED");
+    assertBalances("1000.00", "1000.00");
+  }
+
+  @Test
+  void releasedHoldIsNeverPlacedAgainWhateverTheContent() {
+    holds.place(transferId, IBAN, "100.00");
+    holds.release(transferId);
+
+    assertThat(holds.place(transferId, IBAN, "200.00"))
+        .isEqualTo("FAILED_PRECONDITION HOLD_ALREADY_RELEASED");
+    assertBalances("1000.00", "300.00");
+  }
+
+  @Test
+  void captureOfAnUnknownHoldLeavesNoRecord() {
+    holds.capture(transferId);
 
     assertThat(holds.place(transferId, IBAN, "100.00")).isEqualTo("PLACED");
-    assertThat(holds.capture(transferId)).isEqualTo("CAPTURED");
-    assertThat(rest.capture(transferId).status()).isEqualTo(200);
-    assertBalances("900.00", "300.00");
   }
 
   // --- Eş zamanlı çağrılar ---

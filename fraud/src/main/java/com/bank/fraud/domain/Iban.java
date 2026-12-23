@@ -1,6 +1,5 @@
 package com.bank.fraud.domain;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
 import java.math.BigInteger;
 import java.util.regex.Pattern;
 
@@ -10,7 +9,6 @@ public record Iban(String value) {
   private static final Pattern FORMAT = Pattern.compile("TR[0-9]{8}[0-9A-Z]{16}");
   private static final BigInteger MODULUS = BigInteger.valueOf(97);
 
-  @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
   public Iban {
     if (value == null || !FORMAT.matcher(value).matches() || !hasValidChecksum(value)) {
       throw new IllegalArgumentException("Geçersiz IBAN");

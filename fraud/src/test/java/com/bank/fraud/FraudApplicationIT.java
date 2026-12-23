@@ -3,6 +3,8 @@ package com.bank.fraud;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
@@ -19,7 +21,7 @@ class FraudApplicationIT {
 
   @Test
   void healthIsUpWhenDatabaseIsReachable() {
-    var health = new FraudCheckClient(port).health();
+    var health = new FraudHttpClient(port).health();
 
     assertThat(health.status()).isEqualTo(200);
     assertThat(health.json("/status")).isEqualTo("UP");
@@ -34,5 +36,12 @@ class FraudApplicationIT {
             .single();
 
     assertThat(historyTables).isEqualTo(1);
+  }
+
+  /** Bu işler yalnızca gRPC'den yapılır (SPEC 19.3.6). */
+  @ParameterizedTest
+  @CsvSource({"PUT, /fraud-checks/7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34"})
+  void ac61_movedOperationsAreGoneFromRest(String method, String path) {
+    assertThat(new FraudHttpClient(port).statusOf(method, path)).isEqualTo(404);
   }
 }
