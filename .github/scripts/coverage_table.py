@@ -78,7 +78,8 @@ def _change(now, before):
     change = f"{now - before:+.1f}"
     if change in ("+0.0", "-0.0"):
         return "0,0"
-    return change.replace(".", ",").replace("-", "−")
+    arrow = "🟢 ▲" if change.startswith("+") else "🔴 ▼"
+    return f"{arrow} {change}".replace(".", ",").replace("-", "−")
 
 
 if __name__ == "__main__":

@@ -36,8 +36,8 @@ class TableTest(unittest.TestCase):
         self.assertEqual(
             self.rows(text),
             [
-                "| account | %97,1 | +0,4 | %87,4 | 0,0 |",
-                "| transfer | %95,9 | −1,3 | %94,0 | −0,6 |",
+                "| account | %97,1 | 🟢 ▲ +0,4 | %87,4 | 0,0 |",
+                "| transfer | %95,9 | 🔴 ▼ −1,3 | %94,0 | 🔴 ▼ −0,6 |",
             ],
         )
 
