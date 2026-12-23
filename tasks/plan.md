@@ -60,9 +60,9 @@ flowchart LR
     87 --> 89 --> 90 --> 91
 ```
 
-#1-#18, #32, #33, #58-#62 ve #69-#77 tamamlandı. #19 bekletiliyor (`blocked`); yarım işi `feat/19-uctan-uca-hatalar` dalındadır.
+#1-#18, #32, #33, #58-#63 ve #69-#77 tamamlandı. #19 bekletiliyor (`blocked`); yarım işi `feat/19-uctan-uca-hatalar` dalındadır.
 
-**Sıradaki görev: #63.** Öncelik sırası: Aşama 7'nin kalanı (#61, #63, #64), sonra Aşama 6. #20, #19'u; #52 ve #53 de ikisini bekler.
+**Sıradaki görev: #64.** Öncelik sırası: Aşama 7'nin kalanı (#61, #63, #64), sonra Aşama 6. #20, #19'u; #52 ve #53 de ikisini bekler.
 
 **Paralel yapılabilir:** #11 bitince #12 ile #32; #16 bitince #17, #18 ve #33. #13-#16 aynı workflow kodunu değiştirdiği için sıralıdır. Aşama 8'de #69 bitince #70 ile #71, #71 bitince #73 ile #75 paraleldir; `transfer` geçişleri (#72, #74, #76) sıralıdır. Aşama 7 sıralıdır; her görev bir öncekinin kanıtına dayanır. #44 bitince #45 ve #48, #61 de bitince #47 paraleldir.
 

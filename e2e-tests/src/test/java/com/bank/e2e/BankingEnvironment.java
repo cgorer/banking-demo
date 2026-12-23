@@ -2,6 +2,7 @@ package com.bank.e2e;
 
 import static org.awaitility.Awaitility.await;
 
+import com.github.dockerjava.api.DockerClient;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.math.BigInteger;
@@ -22,6 +23,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.output.OutputFrame;
@@ -139,6 +141,45 @@ final class BankingEnvironment {
       throw new AssertionError(response);
     }
     return iban;
+  }
+
+  void stopKafka() {
+    stop(kafka.container);
+  }
+
+  void stopDebezium() {
+    stop(debezium);
+  }
+
+  /** Testin durdurduğu ne varsa, verisi ve portu değişmeden açar. */
+  void startStopped() {
+    for (var container : List.of(kafka.container, debezium)) {
+      startIfStopped(container);
+    }
+    for (var service : List.of(account, fraud, fastGateway, notification, transfer)) {
+      if (startIfStopped(service.application)) {
+        await()
+            .atMost(Duration.ofSeconds(90))
+            .ignoreExceptionsMatching(e -> true)
+            .until(() -> service.get("/actuator/health").status() == 200);
+      }
+    }
+  }
+
+  private static void stop(GenericContainer<?> container) {
+    docker().stopContainerCmd(container.getContainerId()).exec();
+  }
+
+  private static boolean startIfStopped(GenericContainer<?> container) {
+    if (container.getCurrentContainerInfo().getState().getRunning()) {
+      return false;
+    }
+    docker().startContainerCmd(container.getContainerId()).exec();
+    return true;
+  }
+
+  private static DockerClient docker() {
+    return DockerClientFactory.instance().client();
   }
 
   private String completeTransfer() {
@@ -284,6 +325,10 @@ final class BankingEnvironment {
 
     Response get(String path) {
       return exchange(HttpRequest.newBuilder(uri(path)).build());
+    }
+
+    void stop() {
+      BankingEnvironment.stop(application);
     }
 
     String logs() {
