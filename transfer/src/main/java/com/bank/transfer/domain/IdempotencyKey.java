@@ -1,6 +1,6 @@
 package com.bank.transfer.domain;
 
-/** İstemcinin her yeni havale için ürettiği anahtar. */
+/** İstemcinin her yeni işlem için ürettiği anahtar. */
 public record IdempotencyKey(String value) {
 
   private static final int MAX_LENGTH = 100;

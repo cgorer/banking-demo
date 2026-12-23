@@ -28,16 +28,37 @@ public class TransferClient {
             .formatted(senderIban, receiverIban, amount));
   }
 
-  /** {@code idempotencyKey} null ise başlık hiç gönderilmez. */
   Response send(String idempotencyKey, String body) {
+    return post("/transfers", idempotencyKey, body);
+  }
+
+  public Response createStockOrder(
+      String idempotencyKey, String senderIban, String symbol, long quantity, String price) {
+    return sendStockOrder(
+        idempotencyKey,
+        "{\"senderIban\":\"%s\",\"symbol\":\"%s\",\"quantity\":%d,\"price\":\"%s\"}"
+            .formatted(senderIban, symbol, quantity, price));
+  }
+
+  Response sendStockOrder(String idempotencyKey, String body) {
+    return post("/stock-orders", idempotencyKey, body);
+  }
+
+  public Response getStockOrder(String orderId) {
+    return exchange(
+        HttpRequest.newBuilder(uri("/stock-orders/" + orderId)).build(), "/stock-orders/{orderId}");
+  }
+
+  /** {@code idempotencyKey} null ise başlık hiç gönderilmez. */
+  private Response post(String path, String idempotencyKey, String body) {
     var request =
-        HttpRequest.newBuilder(uri("/transfers"))
+        HttpRequest.newBuilder(uri(path))
             .header("Content-Type", "application/json")
             .POST(BodyPublishers.ofString(body));
     if (idempotencyKey != null) {
       request.header("Idempotency-Key", idempotencyKey);
     }
-    return exchange(request.build(), "/transfers");
+    return exchange(request.build(), path);
   }
 
   public Response get(String transferId) {

@@ -4,6 +4,13 @@ server:
 spring:
   application:
     name: transfer
+  jackson:
+    deserialization:
+      # "quantity": 2.5 sessizce 2 olmasın.
+      accept-float-as-int: false
+    mapper:
+      # "quantity": "2" sözleşmeye uymaz.
+      allow-coercion-of-scalars: false
   datasource:
     # Compose ve canlı ortam SPRING_DATASOURCE_* değişkenleriyle ezer.
     url: jdbc:postgresql://localhost:15082/transfer
