@@ -3,7 +3,7 @@ info:
   title: Transfer API
   version: 1.0.0
   description: |
-    Müşterinin FAST havalesi başlattığı ve sonucunu sorguladığı API.
+    Müşterinin FAST havalesi ve hisse alımı başlattığı, sonucunu sorguladığı API.
 servers:
   - url: http://localhost:8082
 # V1'de kimlik doğrulama yoktur (SPEC 16).
@@ -74,6 +74,78 @@ paths:
           $ref: "#/components/responses/InvalidRequest"
         "404":
           $ref: "#/components/responses/TransferNotFound"
+  /stock-orders:
+    parameters:
+      - $ref: "#/components/parameters/IdempotencyKey"
+    post:
+      operationId: createStockOrder
+      summary: Hisse alım emri ver
+      description: |
+        Emri kaydeder ve sonucu beklemeden `202` döner. Sonuç `GET /stock-orders/{orderId}` ile
+        sorgulanır; iş kuralı retleri de oradan öğrenilir. Tutar `quantity × price`'tır; emir tam
+        bu fiyattan gerçekleşir.
+
+        Aynı anahtar ve aynı içerik ilk emri güncel durumuyla döner, yeni emir vermez. Havalenin ve
+        hisse emrinin anahtarları birbirinden bağımsızdır.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateStockOrderRequest"
+            example:
+              senderIban: TR060006200000000000001001
+              symbol: THYAO
+              quantity: 2
+              price: "100.00"
+      responses:
+        "202":
+          description: Emir alındı
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockOrder"
+              example:
+                orderId: 7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34
+                senderIban: TR060006200000000000001001
+                symbol: THYAO
+                quantity: 2
+                price: "100.00"
+                amount: "200.00"
+                status: PENDING
+                failureCode: null
+                attentionRequired: false
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "409":
+          $ref: "#/components/responses/IdempotencyKeyReused"
+  /stock-orders/{orderId}:
+    parameters:
+      - $ref: "#/components/parameters/OrderId"
+    get:
+      operationId: getStockOrder
+      summary: Hisse emrinin güncel durumunu getir
+      responses:
+        "200":
+          description: Hisse emri
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockOrder"
+              example:
+                orderId: 7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34
+                senderIban: TR060006200000000000001001
+                symbol: THYAO
+                quantity: 2
+                price: "100.00"
+                amount: "200.00"
+                status: COMPLETED
+                failureCode: null
+                attentionRequired: false
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          $ref: "#/components/responses/StockOrderNotFound"
   /actuator/health:
     get:
       operationId: getHealth
@@ -115,7 +187,7 @@ components:
       name: Idempotency-Key
       in: header
       required: true
-      description: İstemcinin her yeni havale için ürettiği anahtar; tekrar denemede aynısı gönderilir.
+      description: İstemcinin her yeni işlem için ürettiği anahtar; tekrar denemede aynısı gönderilir.
       schema:
         type: string
         minLength: 1
@@ -128,6 +200,13 @@ components:
       description: Havalenin kimliği. Aynı zamanda idempotency anahtarıdır.
       schema:
         $ref: "#/components/schemas/TransferId"
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      description: Hisse emrinin kimliği. Aynı zamanda idempotency anahtarıdır.
+      schema:
+        $ref: "#/components/schemas/OrderId"
   responses:
     InvalidRequest:
       description: |
@@ -144,7 +223,7 @@ components:
                 code: INVALID_REQUEST
     IdempotencyKeyReused:
       description: |
-        Bu `Idempotency-Key` farklı içerikli bir havale için kullanılmış. İlk havale etkilenmez.
+        Bu `Idempotency-Key` aynı uçta farklı içerikle kullanılmış. İlk işlem etkilenmez.
       content:
         application/problem+json:
           schema:
@@ -168,6 +247,19 @@ components:
                 title: Havale bulunamadı
                 status: 404
                 code: TRANSFER_NOT_FOUND
+    StockOrderNotFound:
+      description: |
+        Hisse emri yok.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/StockOrderNotFoundProblem"
+          examples:
+            STOCK_ORDER_NOT_FOUND:
+              value:
+                title: Hisse emri bulunamadı
+                status: 404
+                code: STOCK_ORDER_NOT_FOUND
   schemas:
     CreateTransferRequest:
       type: object
@@ -217,6 +309,91 @@ components:
         properties:
           failureCode:
             type: "null"
+    CreateStockOrderRequest:
+      type: object
+      description: "`quantity × price` en fazla 17 basamaklı tam kısım taşıyabilir."
+      required: [senderIban, symbol, quantity, price]
+      properties:
+        senderIban:
+          $ref: "#/components/schemas/Iban"
+        symbol:
+          $ref: "#/components/schemas/Symbol"
+        quantity:
+          $ref: "#/components/schemas/Quantity"
+        price:
+          type: string
+          description: Bir adedin sıfırdan büyük TRY fiyatı, en fazla iki ondalıkla. Cevaplarda iki ondalığa tamamlanır.
+          pattern: "^(?!0(\\.0{1,2})?$)(0|[1-9][0-9]{0,16})(\\.[0-9]{1,2})?$"
+    StockOrder:
+      type: object
+      required: [orderId, senderIban, symbol, quantity, price, amount, status, failureCode, attentionRequired]
+      additionalProperties: false
+      properties:
+        orderId:
+          $ref: "#/components/schemas/OrderId"
+        senderIban:
+          $ref: "#/components/schemas/Iban"
+        symbol:
+          $ref: "#/components/schemas/Symbol"
+        quantity:
+          $ref: "#/components/schemas/Quantity"
+        price:
+          $ref: "#/components/schemas/Amount"
+        amount:
+          $ref: "#/components/schemas/Amount"
+        status:
+          $ref: "#/components/schemas/StockOrderStatus"
+        failureCode:
+          description: Yalnızca `REJECTED` ve `FAILED` durumunda doludur, diğerlerinde `null`.
+          oneOf:
+            - $ref: "#/components/schemas/StockOrderFailureCode"
+            - type: "null"
+        attentionRequired:
+          type: boolean
+          description: Emir uzun süredir ilerleyemiyor ya da insan incelemesi bekliyor.
+      if:
+        properties:
+          status:
+            enum: [REJECTED, FAILED]
+      then:
+        properties:
+          failureCode:
+            $ref: "#/components/schemas/StockOrderFailureCode"
+      else:
+        properties:
+          failureCode:
+            type: "null"
+    StockOrderStatus:
+      type: string
+      description: |
+        - `PENDING`: sürüyor
+        - `COMPLETED`: hisse alındı, para düştü
+        - `REJECTED`: iş kuralı reddi, para düşmedi
+        - `FAILED`: teknik nedenle yapılamadı, para düşmedi
+      enum: [PENDING, COMPLETED, REJECTED, FAILED]
+    StockOrderFailureCode:
+      type: string
+      enum:
+        - INSUFFICIENT_FUNDS
+        - ACCOUNT_NOT_FOUND
+        - ACCOUNT_UNAVAILABLE
+        - STOCK_REJECTED
+        - STOCK_UNAVAILABLE
+        - INTERNAL_ERROR
+    OrderId:
+      type: string
+      format: uuid
+      examples: ["7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34"]
+    Symbol:
+      type: string
+      description: Hisse kodu.
+      pattern: "^[A-Z0-9]{3,6}$"
+      examples: ["THYAO"]
+    Quantity:
+      type: integer
+      format: int64
+      minimum: 1
+      description: Alınan adet.
     TransferStatus:
       type: string
       description: |
@@ -302,3 +479,10 @@ components:
           properties:
             code:
               enum: [TRANSFER_NOT_FOUND]
+    StockOrderNotFoundProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            code:
+              enum: [STOCK_ORDER_NOT_FOUND]
