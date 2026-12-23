@@ -3,9 +3,12 @@ package com.bank.fastgateway;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -103,8 +106,18 @@ class NoResponseIT {
       application.close();
 
       assertThat(Duration.ofNanos(System.nanoTime() - startedAt)).isLessThan(Duration.ofSeconds(5));
+      assertThatTheResultIsUnknown(pending);
+    }
+  }
+
+  /** Kapanan Tomcat 504'ü yazamadan bağlantıyı kesebilir; istemci için ikisi de aynı anlamdadır. */
+  private static void assertThatTheResultIsUnknown(Future<FastGatewayClient.Response> pending)
+      throws Exception {
+    try {
       assertThat(pending.get(5, TimeUnit.SECONDS))
           .isEqualTo(new FastGatewayClient.Response(504, ""));
+    } catch (ExecutionException e) {
+      assertThat(e).hasCauseInstanceOf(IOException.class);
     }
   }
 
