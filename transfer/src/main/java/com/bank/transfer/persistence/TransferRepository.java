@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class TransferRepository {
@@ -27,9 +28,11 @@ public class TransferRepository {
       """;
 
   private final JdbcClient jdbc;
+  private final OutboxRepository outbox;
 
-  TransferRepository(JdbcClient jdbc) {
+  TransferRepository(JdbcClient jdbc, OutboxRepository outbox) {
     this.jdbc = jdbc;
+    this.outbox = outbox;
   }
 
   /**
@@ -79,14 +82,19 @@ public class TransferRepository {
     update("workflow_started = true", id);
   }
 
+  /** Sonuç ve olayı ya birlikte yazılır ya da hiç yazılmaz; {@code reject} ve {@code fail} de. */
+  @Transactional
   public void complete(UUID id) {
     update("status = 'COMPLETED', attention_required = false", id);
+    outbox.addFinished(get(id));
   }
 
+  @Transactional
   public void reject(UUID id, FailureCode failureCode) {
     finishUnsuccessfully(id, TransferStatus.REJECTED, failureCode);
   }
 
+  @Transactional
   public void fail(UUID id, FailureCode failureCode) {
     finishUnsuccessfully(id, TransferStatus.FAILED, failureCode);
   }
@@ -102,6 +110,11 @@ public class TransferRepository {
         .param("status", status.name())
         .param("failureCode", failureCode.name())
         .update();
+    outbox.addFinished(get(id));
+  }
+
+  private Transfer get(UUID id) {
+    return find(id).orElseThrow();
   }
 
   public void markNotified(UUID id) {

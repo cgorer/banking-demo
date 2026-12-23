@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bank.test/contracts/transfer-events.schema.json",
+  "title": "TransferFinished",
+  "description": "Havale sonuçlanınca `transfer.events` topic'ine giden olay (SPEC 18.3.2). Mesajın anahtarı `transferId`'dir; `id` header'ı olayın kimliğini, `eventType` header'ı `TransferFinished` değerini taşır. Yeni alan eklenebilir, tüketici tanımadığı alanı yok sayar.",
+  "type": "object",
+  "required": ["transferId", "senderIban", "receiverIban", "amount", "outcome", "failureCode", "occurredAt"],
+  "properties": {
+    "transferId": { "type": "string", "format": "uuid" },
+    "senderIban": { "$ref": "#/$defs/Iban" },
+    "receiverIban": { "$ref": "#/$defs/Iban" },
+    "amount": {
+      "description": "Sıfırdan büyük TRY tutarı, tam iki ondalıkla.",
+      "type": "string",
+      "pattern": "^(?!0\\.00$)(0|[1-9][0-9]{0,16})\\.[0-9]{2}$"
+    },
+    "outcome": { "enum": ["COMPLETED", "REJECTED", "FAILED"] },
+    "failureCode": {
+      "description": "`REJECTED` ve `FAILED` için zorunlu, `COMPLETED` için `null`.",
+      "oneOf": [{ "$ref": "#/$defs/FailureCode" }, { "type": "null" }]
+    },
+    "occurredAt": {
+      "description": "Sonucun yazıldığı an, UTC.",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    }
+  },
+  "if": { "properties": { "outcome": { "const": "COMPLETED" } } },
+  "then": { "properties": { "failureCode": { "type": "null" } } },
+  "else": { "properties": { "failureCode": { "$ref": "#/$defs/FailureCode" } } },
+  "examples": [
+    {
+      "transferId": "7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34",
+      "senderIban": "TR060006200000000000001001",
+      "receiverIban": "TR540006400000000000002001",
+      "amount": "100.00",
+      "outcome": "COMPLETED",
+      "failureCode": null,
+      "occurredAt": "2026-12-23T09:15:30Z"
+    }
+  ],
+  "$defs": {
+    "Iban": {
+      "description": "Türkiye IBAN'ı, 26 karakter.",
+      "type": "string",
+      "pattern": "^TR[0-9]{8}[0-9A-Z]{16}$"
+    },
+    "FailureCode": {
+      "enum": [
+        "FRAUD_LIMIT_EXCEEDED",
+        "FRAUD_BLACKLISTED",
+        "FRAUD_UNAVAILABLE",
+        "INSUFFICIENT_FUNDS",
+        "ACCOUNT_NOT_FOUND",
+        "ACCOUNT_UNAVAILABLE",
+        "RECEIVER_ACCOUNT_CLOSED",
+        "FAST_REJECTED",
+        "FAST_UNAVAILABLE",
+        "INTERNAL_ERROR"
+      ]
+    }
+  }
+}
