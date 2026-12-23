@@ -49,7 +49,15 @@ final class BankingEnvironment {
       new GenericContainer<>("temporalio/temporal:1.11.0")
           .withNetwork(network)
           .withNetworkAliases("temporal")
-          .withCommand("server", "start-dev", "--ip", "0.0.0.0", "--headless")
+          // Veri dosyada: durdurulup başlatılınca süren havaleler kaybolmaz.
+          .withCommand(
+              "server",
+              "start-dev",
+              "--ip",
+              "0.0.0.0",
+              "--headless",
+              "--db-filename",
+              "/home/temporal/temporal.db")
           .waitingFor(Wait.forSuccessfulCommand("temporal operator cluster health"));
 
   final Kafka kafka = new Kafka();
@@ -136,11 +144,25 @@ final class BankingEnvironment {
    */
   String receiverThat(String behavior) {
     var iban = iban("0006400000%012d".formatted(ACCOUNT_NUMBERS.getAndIncrement()));
-    var response = fastGateway.put("/simulator/behaviors/" + iban, behavior);
+    setBehavior(iban, behavior);
+    return iban;
+  }
+
+  void setBehavior(String receiver, String behavior) {
+    var response = fastGateway.put("/simulator/behaviors/" + receiver, behavior);
     if (response.status() != 204) {
       throw new AssertionError(response);
     }
-    return iban;
+  }
+
+  /** {@code account}'un iki örneği de kapanır. */
+  void stopAccounts() {
+    stop(account.application);
+    stop(secondAccount);
+  }
+
+  void stopTemporal() {
+    stop(temporal);
   }
 
   void stopKafka() {
@@ -153,7 +175,7 @@ final class BankingEnvironment {
 
   /** Testin durdurduğu ne varsa, verisi ve portu değişmeden açar. */
   void startStopped() {
-    for (var container : List.of(kafka.container, debezium)) {
+    for (var container : List.of(temporal, kafka.container, debezium, secondAccount)) {
       startIfStopped(container);
     }
     for (var service : List.of(account, fraud, fastGateway, notification, transfer)) {
@@ -329,6 +351,15 @@ final class BankingEnvironment {
 
     void stop() {
       BankingEnvironment.stop(application);
+    }
+
+    /** {@code SIGKILL}: servis o anda ölür. */
+    void kill() {
+      docker().killContainerCmd(application.getContainerId()).exec();
+    }
+
+    long countInLog(String text) {
+      return logs().lines().filter(line -> line.contains(text)).count();
     }
 
     String logs() {
