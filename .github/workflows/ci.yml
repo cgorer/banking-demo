@@ -10,9 +10,10 @@ on:
 permissions:
   contents: read
 
-# PR'a yeni commit gelince eskisi iptal olur; main'de her commit kendi grubundadır.
+# Yeni commit gelince eski çalışma iptal olur; main'de de yalnızca son commit'inki sürer.
+# main'de her çalışma bütün servisleri kapsadığı için aradakilerin iptali eksik bırakmaz.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 # pipefail açık olsun: bir boru hattının ilk komutu düşünce adım yeşil kalmasın.
