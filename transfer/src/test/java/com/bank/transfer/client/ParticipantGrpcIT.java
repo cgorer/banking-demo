@@ -16,13 +16,18 @@ import com.bank.transfer.client.CallOutcome.NotProcessed;
 import com.bank.transfer.client.CallOutcome.Rejected;
 import com.bank.transfer.client.CallOutcome.Success;
 import com.bank.transfer.client.CallOutcome.Unknown;
+import io.grpc.ManagedChannel;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -30,11 +35,22 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.EnumSource.Mode;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.autoconfigure.ssl.SslAutoConfiguration;
+import org.springframework.boot.grpc.client.autoconfigure.GrpcClientAutoConfiguration;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.grpc.client.GrpcChannelFactory;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * SPEC 19.3.3 tablosu, gerçek ağ bağlantısıyla. Bellek içi gRPC taşıması bağlantı hatalarını
- * üretmediği için kullanılmaz.
+ * üretmediği için kullanılmaz. Kanalları uygulamadaki ayarlarla Spring kurar.
  */
+@ImportAutoConfiguration({SslAutoConfiguration.class, GrpcClientAutoConfiguration.class})
+@SpringBootTest(classes = ParticipantConfig.class, webEnvironment = WebEnvironment.NONE)
 class ParticipantGrpcIT {
 
   private static final String DOMAIN = "bank.fastgateway";
@@ -45,11 +61,28 @@ class ParticipantGrpcIT {
   private final AtomicInteger handled = new AtomicInteger();
   private volatile Consumer<StreamObserver<SendPaymentResponse>> behavior = this::accept;
   private final FakeGrpcServer fast = new FakeGrpcServer(new FakePayments());
-  private final ParticipantGrpc client = clientOf(fast.target());
+  private final List<ManagedChannel> channels = new ArrayList<>();
+  private ParticipantGrpc client;
+
+  @Autowired GrpcChannelFactory channelFactory;
+
+  @DynamicPropertySource
+  static void timeouts(DynamicPropertyRegistry registry) {
+    registry.add("participants.connect-timeout", () -> CONNECT_TIMEOUT);
+    for (var name : List.of("account", "fraud", "fast-gateway")) {
+      registry.add("participants." + name + ".base-url", () -> "http://localhost:1");
+      registry.add("participants." + name + ".response-timeout", () -> RESPONSE_TIMEOUT);
+    }
+  }
+
+  @BeforeEach
+  void connect() {
+    client = clientOf(fast.target());
+  }
 
   @AfterEach
   void stop() {
-    client.close();
+    channels.forEach(ManagedChannel::shutdownNow);
     fast.close();
   }
 
@@ -139,17 +172,13 @@ class ParticipantGrpcIT {
   /** Yönlendirilemeyen adres. */
   @Test
   void ac62_connectTimeoutIsNotProcessed() {
-    try (var unreachable = clientOf("dns:///10.255.255.1:9382")) {
-      assertThat(send(unreachable)).isInstanceOf(NotProcessed.class);
-    }
+    assertThat(send(clientOf("dns:///10.255.255.1:9382"))).isInstanceOf(NotProcessed.class);
   }
 
   /** Compose'da durdurulan servisin adı da çözülmez. */
   @Test
   void ac62_unresolvedNameIsNotProcessed() {
-    try (var unknownHost = clientOf("dns:///fast-gateway.invalid:9382")) {
-      assertThat(send(unknownHost)).isInstanceOf(NotProcessed.class);
-    }
+    assertThat(send(clientOf("dns:///fast-gateway.invalid:9382"))).isInstanceOf(NotProcessed.class);
   }
 
   // --- 6: diğer her şey ---
@@ -198,9 +227,8 @@ class ParticipantGrpcIT {
 
   @Test
   void refusedRequestIsNeverSentAgainBehindOurBack() throws IOException {
-    try (var refusing = new RefusingHttp2Server();
-        var participant = clientOf(refusing.target())) {
-      assertThat(send(participant)).isInstanceOf(Unknown.class);
+    try (var refusing = new RefusingHttp2Server()) {
+      assertThat(send(clientOf(refusing.target()))).isInstanceOf(Unknown.class);
       assertThat(refusing.requests()).isEqualTo(1);
     }
   }
@@ -229,12 +257,15 @@ class ParticipantGrpcIT {
 
   // --- Yardımcılar ---
 
-  private static ParticipantGrpc clientOf(String target) {
-    return new ParticipantGrpc(target, DOMAIN, CONNECT_TIMEOUT, RESPONSE_TIMEOUT);
+  private ParticipantGrpc clientOf(String target) {
+    var channel = channelFactory.createChannel(target);
+    channels.add(channel);
+    return new ParticipantGrpc(channel, DOMAIN, CONNECT_TIMEOUT, RESPONSE_TIMEOUT);
   }
 
   private static CallOutcome send(ParticipantGrpc participant) {
     return participant.call(
+        UUID.randomUUID(),
         PaymentServiceGrpc.getSendPaymentMethod(),
         SendPaymentRequest.newBuilder().setAmount("100.00").build(),
         response ->

@@ -13,6 +13,7 @@ import io.grpc.reflection.v1.ServerReflectionRequest;
 import io.grpc.reflection.v1.ServerReflectionResponse;
 import io.grpc.reflection.v1.ServiceResponse;
 import io.grpc.stub.StreamObserver;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -22,18 +23,22 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.grpc.test.autoconfigure.LocalGrpcServerPort;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @Import(PostgresTestConfiguration.class)
+@ExtendWith(OutputCaptureExtension.class)
 class FraudGrpcIT {
 
   private static final String RECEIVER = "TR540006400000000000002001";
@@ -135,15 +140,40 @@ class FraudGrpcIT {
   /** Ayrıntısız hatayı çağıran belirsiz sayar; iç bilgi yalnızca loga yazılır. */
   @Test
   void unexpectedErrorIsInternalAndLeaksNothing() {
-    jdbc.sql("ALTER TABLE fraud_check RENAME TO fraud_check_away").update();
-    try {
-      var failure = failureOf(() -> fraud.check(transferId, RECEIVER, "100.00"));
+    var failure = failUnexpectedly(() -> fraud.check(transferId, RECEIVER, "100.00"));
 
-      assertThat(failure)
-          .isEqualTo(new FraudGrpcClient.Failure(Status.Code.INTERNAL, "", "", "Beklenmeyen hata"));
-    } finally {
-      jdbc.sql("ALTER TABLE fraud_check_away RENAME TO fraud_check").update();
+    assertThat(failure)
+        .isEqualTo(new FraudGrpcClient.Failure(Status.Code.INTERNAL, "", "", "Beklenmeyen hata"));
+  }
+
+  // --- Loglardaki havale kimliği ---
+
+  /** Hata satırını iş kodu değil, hatayı çeviren sınıf yazar; kimlik onda da olmalıdır. */
+  @Test
+  void errorLogCarriesTheTransferIdOfTheCall(CapturedOutput output) {
+    failUnexpectedly(() -> fraud.checkWithLogId(id(), transferId, RECEIVER, "100.00"));
+
+    assertThat(errorLines(output)).singleElement().asString().contains("[" + id() + "]");
+  }
+
+  /** gRPC thread'leri yeniden kullanır; önceki havalenin kimliği sonrakinin loguna yazılmamalı. */
+  @Test
+  void callWithoutAnIdNeverShowsTheIdOfAnEarlierCall(CapturedOutput output) {
+    for (var i = 0; i < 20; i++) {
+      fraud.checkWithLogId(id(), transferId, RECEIVER, "100.00");
     }
+
+    failUnexpectedly(() -> fraud.check(UUID.randomUUID(), RECEIVER, "100.00"));
+
+    assertThat(errorLines(output)).singleElement().asString().doesNotContain(id());
+  }
+
+  @Test
+  void unreadableLogIdIsNeitherLoggedNorAffectsTheAnswer(CapturedOutput output) {
+    assertThat(fraud.checkWithLogId("sahte-kimlik", transferId, RECEIVER, "50000.01"))
+        .isEqualTo(rejected(Rejection.FRAUD_LIMIT_EXCEEDED));
+    assertThat(savedChecks()).isEqualTo(1);
+    assertThat(output).contains(id()).doesNotContain("sahte-kimlik");
   }
 
   // --- Reflection ---
@@ -174,6 +204,23 @@ class FraudGrpcIT {
         .extracting(ServiceResponse::getName)
         .contains("bank.fraud.v1.FraudService");
     requests.onCompleted();
+  }
+
+  private FraudGrpcClient.Failure failUnexpectedly(Runnable call) {
+    jdbc.sql("ALTER TABLE fraud_check RENAME TO fraud_check_away").update();
+    try {
+      return failureOf(call);
+    } finally {
+      jdbc.sql("ALTER TABLE fraud_check_away RENAME TO fraud_check").update();
+    }
+  }
+
+  private String id() {
+    return transferId.toString();
+  }
+
+  private static List<String> errorLines(CapturedOutput output) {
+    return output.getOut().lines().filter(line -> line.contains("Beklenmeyen hata")).toList();
   }
 
   private int allSavedChecks() {

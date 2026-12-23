@@ -21,7 +21,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * Gerçek ağ üzerinden konuşan sahte katılımcı. İstemci araya giren bir proxy'ye bağlanır; proxy
  * kopunca istemci, karşı tarafın bağlantısı koptuğunda gördüğünü görür.
  */
-final class FakeGrpcServer implements AutoCloseable {
+public final class FakeGrpcServer implements AutoCloseable {
 
   private final BindableService service;
   private final int port;
@@ -29,13 +29,13 @@ final class FakeGrpcServer implements AutoCloseable {
   private Server server;
   private ServerSocket proxy;
 
-  FakeGrpcServer(BindableService service) {
+  public FakeGrpcServer(BindableService service) {
     this.service = service;
     this.port = freePort();
     start();
   }
 
-  String target() {
+  public String target() {
     return "dns:///127.0.0.1:" + port;
   }
 
@@ -92,7 +92,7 @@ final class FakeGrpcServer implements AutoCloseable {
   }
 
   /** Sözleşmedeki hata: durum kodu ve {@code ErrorInfo} ayrıntısı. */
-  static StatusRuntimeException error(Status.Code code, String domain, String reason) {
+  public static StatusRuntimeException error(Status.Code code, String domain, String reason) {
     return StatusProto.toStatusRuntimeException(
         com.google.rpc.Status.newBuilder()
             .setCode(code.value())

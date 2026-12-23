@@ -9,6 +9,14 @@ spring:
     url: jdbc:postgresql://localhost:15082/transfer
     username: transfer
     password: transfer
+  grpc:
+    client:
+      # Temporal bu taşımayı da getirir; açık kalırsa iki kanal fabrikası oluşur.
+      inprocess:
+        enabled: false
+      channel:
+        fraud:
+          target: dns:///localhost:9282
   temporal:
     connection:
       target: localhost:7233
@@ -18,14 +26,13 @@ spring:
       workflow-packages: com.bank.transfer.workflow
       register-activity-beans: true
 
-# Uzak çağrıların adresleri ve süreleri (SPEC 4.4).
+# Uzak çağrıların süreleri ve REST adresleri (SPEC 4.4). gRPC adresleri spring.grpc altındadır.
 participants:
   connect-timeout: 1s
   account:
     base-url: http://localhost:8182
     response-timeout: 2s
   fraud:
-    base-url: http://localhost:8282
     response-timeout: 2s
   fast-gateway:
     base-url: http://localhost:8382

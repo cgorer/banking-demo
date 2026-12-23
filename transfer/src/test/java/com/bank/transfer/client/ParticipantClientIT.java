@@ -31,12 +31,16 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.autoconfigure.ssl.SslAutoConfiguration;
+import org.springframework.boot.grpc.client.autoconfigure.GrpcClientAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /** Katılımcıların yerine WireMock geçer; istek ve taklit cevaplar sözleşmeyle doğrulanır. */
+@ImportAutoConfiguration({SslAutoConfiguration.class, GrpcClientAutoConfiguration.class})
 @SpringBootTest(classes = ParticipantConfig.class, webEnvironment = WebEnvironment.NONE)
 class ParticipantClientIT {
 
@@ -51,7 +55,6 @@ class ParticipantClientIT {
           new Iban("TR540006400000000000002001"),
           Amount.parse("100"));
 
-  @Autowired FraudClient fraud;
   @Autowired AccountClient account;
   @Autowired FastGatewayClient fast;
 
@@ -78,18 +81,6 @@ class ParticipantClientIT {
   }
 
   // --- Sözleşme: her işlemin isteği ve cevapları ---
-
-  @Test
-  void ac38_fraudCheck() {
-    var op = new Operation("fraud", "PUT", "/fraud-checks/{transferId}");
-
-    op.answers(200, body("decision", "APPROVED"));
-    assertThat(fraud.check(id, ORDER)).isEqualTo(new Success());
-    op.assertSentRequest("{\"receiverIban\":\"TR540006400000000000002001\",\"amount\":\"100.00\"}");
-
-    op.rejects(422, "FRAUD_LIMIT_EXCEEDED");
-    assertThat(fraud.check(id, ORDER)).isEqualTo(new Rejected(422, "FRAUD_LIMIT_EXCEEDED"));
-  }
 
   @Test
   void ac38_hold() {

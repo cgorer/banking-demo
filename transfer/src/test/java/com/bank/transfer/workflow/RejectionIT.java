@@ -4,28 +4,35 @@ import static com.bank.transfer.workflow.FakeParticipants.FRAUD_CHECK;
 import static com.bank.transfer.workflow.FakeParticipants.HOLD;
 import static com.bank.transfer.workflow.FakeParticipants.PAYMENT;
 import static com.bank.transfer.workflow.FakeParticipants.RELEASE;
+import static com.bank.transfer.workflow.FakeParticipants.fraudFails;
+import static com.bank.transfer.workflow.FakeParticipants.fraudRejects;
 import static com.bank.transfer.workflow.FakeParticipants.problem;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.bank.fraud.v1.CheckTransferResponse.Rejection;
+import io.grpc.Status;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** Kesin retler (SPEC 4.2). Bütün ret kodları {@link TransferWorkflowTest} içindedir. */
 class RejectionIT extends WorkflowScenario {
 
   @ParameterizedTest
-  @ValueSource(strings = {"FRAUD_LIMIT_EXCEEDED", "FRAUD_BLACKLISTED"})
-  void ac03_ac04_fraudRejectionEndsTheTransferBeforeTheHold(String code) {
-    PARTICIPANTS.answer(FRAUD_CHECK, problem(422, code));
+  @EnumSource(
+      value = Rejection.class,
+      names = {"FRAUD_LIMIT_EXCEEDED", "FRAUD_BLACKLISTED"})
+  void ac03_ac04_fraudRejectionEndsTheTransferBeforeTheHold(Rejection rejection) {
+    PARTICIPANTS.answerFraud(fraudRejects(rejection));
 
     var id = runToCompletion();
 
     assertThat(PARTICIPANTS.callsFor(id)).containsExactly(FRAUD_CHECK);
-    assertEnded(id, "REJECTED", code);
+    assertEnded(id, "REJECTED", rejection.name());
   }
 
   @ParameterizedTest
@@ -61,7 +68,7 @@ class RejectionIT extends WorkflowScenario {
 
   @Test
   void unexpectedFraudAnswerFailsTheTransfer() {
-    PARTICIPANTS.answer(FRAUD_CHECK, problem(400, "INVALID_REQUEST"));
+    PARTICIPANTS.answerFraud(fraudFails(Status.Code.INVALID_ARGUMENT, "INVALID_REQUEST"));
 
     var id = runToCompletion();
 

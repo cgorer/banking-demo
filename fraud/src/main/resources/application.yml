@@ -23,3 +23,8 @@ management:
   endpoint:
     health:
       show-components: always
+
+# Her satırda havalenin kimliği; havale dışındaki satırlarda [-].
+logging:
+  pattern:
+    correlation: "[%X{transferId:--}] "

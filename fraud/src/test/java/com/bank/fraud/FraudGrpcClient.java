@@ -9,9 +9,11 @@ import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.rpc.ErrorInfo;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
+import io.grpc.Metadata;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.protobuf.StatusProto;
+import io.grpc.stub.MetadataUtils;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -20,6 +22,9 @@ class FraudGrpcClient implements AutoCloseable {
 
   static final CheckTransferResponse APPROVED =
       CheckTransferResponse.newBuilder().setApproved(Approved.getDefaultInstance()).build();
+
+  private static final Metadata.Key<String> LOG_ID =
+      Metadata.Key.of("x-transfer-id", Metadata.ASCII_STRING_MARSHALLER);
 
   private final ManagedChannel channel;
 
@@ -36,7 +41,20 @@ class FraudGrpcClient implements AutoCloseable {
   }
 
   CheckTransferResponse check(String transferId, String receiverIban, String amount) {
+    return check(new Metadata(), transferId, receiverIban, amount);
+  }
+
+  /** Çağıranın log için gönderdiği kimlikle; mesajdaki kimlikten bağımsızdır. */
+  CheckTransferResponse checkWithLogId(String logId, UUID transferId, String iban, String amount) {
+    var headers = new Metadata();
+    headers.put(LOG_ID, logId);
+    return check(headers, transferId.toString(), iban, amount);
+  }
+
+  private CheckTransferResponse check(
+      Metadata headers, String transferId, String receiverIban, String amount) {
     return FraudServiceGrpc.newBlockingStub(channel)
+        .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers))
         .withDeadlineAfter(10, TimeUnit.SECONDS)
         .checkTransfer(
             CheckTransferRequest.newBuilder()

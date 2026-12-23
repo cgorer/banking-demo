@@ -23,6 +23,8 @@ class HappyPathIT {
     assertThat(created.status()).isEqualTo(202);
     var id = created.json("/transferId");
     awaitCompleted(id);
+    // Kimliği transfer gönderir, fraud her log satırının başına yazar.
+    assertThat(bank.fraud.logs()).contains("[" + id + "]");
     assertBalance(sender, "900.00");
     assertThat(bank.fastGateway.get("/payments/" + id).json("/status")).isEqualTo("ACCEPTED");
     assertThat(paymentsFrom(sender)).isEqualTo("1");
