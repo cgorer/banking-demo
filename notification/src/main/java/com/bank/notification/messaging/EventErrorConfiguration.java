@@ -22,21 +22,21 @@ import org.springframework.util.backoff.ExponentialBackOff;
  * kadar denenir. Beklenmeyen bir hata da mesaj atlatmaz.
  */
 @Configuration(proxyBeanMethods = false)
-class TransferEventErrorConfiguration {
+class EventErrorConfiguration {
 
-  private static final String DLT = "transfer.events.notification.dlt";
-  private static final Logger log = LoggerFactory.getLogger(TransferEventErrorConfiguration.class);
+  private static final Logger log = LoggerFactory.getLogger(EventErrorConfiguration.class);
 
   @Bean
-  DefaultErrorHandler transferEventErrorHandler(KafkaAdmin admin, KafkaTemplate<?, ?> kafka) {
+  DefaultErrorHandler eventErrorHandler(KafkaAdmin admin, KafkaTemplate<?, ?> kafka) {
     var deadLetters =
-        new DeadLetterPublishingRecoverer(kafka, (event, e) -> new TopicPartition(DLT, -1));
+        new DeadLetterPublishingRecoverer(
+            kafka, (event, e) -> new TopicPartition(dltOf(event), -1));
     var handler =
         new DefaultErrorHandler(
             (event, e) -> {
               // Broker topic'i kendiliğinden açmaz. Açılışta değil burada açılır: servis Kafka
               // kapalıyken de beklemeden başlar.
-              admin.createOrModifyTopics(TopicBuilder.name(DLT).partitions(1).build());
+              admin.createOrModifyTopics(TopicBuilder.name(dltOf(event)).partitions(1).build());
               deadLetters.accept(event, e);
               log.error("Olay DLT'ye gönderildi {}", describe(event, e));
             },
@@ -51,6 +51,10 @@ class TransferEventErrorConfiguration {
     // Aynı hatayı bir de yığın iziyle yazar; yukarıdaki satırlar yeterlidir.
     handler.setLogLevel(KafkaException.Level.DEBUG);
     return handler;
+  }
+
+  private static String dltOf(ConsumerRecord<?, ?> event) {
+    return event.topic() + ".notification.dlt";
   }
 
   private static boolean isPermanent(Throwable cause) {
@@ -70,7 +74,7 @@ class TransferEventErrorConfiguration {
 
   /** Mesajın içeriği yazılmaz; içinde maskesiz IBAN vardır. */
   private static String describe(ConsumerRecord<?, ?> event, Exception e) {
-    return "transferId=%s partition=%d offset=%d: %s"
-        .formatted(event.key(), event.partition(), event.offset(), causeOf(e));
+    return "topic=%s key=%s partition=%d offset=%d: %s"
+        .formatted(event.topic(), event.key(), event.partition(), event.offset(), causeOf(e));
   }
 }

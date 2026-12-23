@@ -3,8 +3,8 @@ info:
   title: Notification API
   version: 1.0.0
   description: |
-    Yalnızca sağlık durumu. Bildirimler `transfer.events` topic'inden doğar
-    (`transfer-events.schema.json`).
+    Yalnızca sağlık durumu. Bildirimler `transfer.events` ve `stock-order.events` topic'lerinden
+    doğar (`transfer-events.schema.json`, `stock-order-events.schema.json`).
 servers:
   - url: http://localhost:8482
 # V1'de kimlik doğrulama yoktur (SPEC 16).
