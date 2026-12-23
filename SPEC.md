@@ -974,8 +974,8 @@ PR'a tek yorum yazılır, sonraki commit'lerde **aynı yorum güncellenir**:
 >
 > | Servis | Satır | Değişim | Dal | Değişim |
 > |---|---|---|---|---|
-> | account | %97,1 | +0,4 | %87,4 | 0,0 |
-> | transfer | %95,9 | −1,3 | %94,0 | −0,6 |
+> | account | %97,1 | 🟢 ▲ +0,4 | %87,4 | 0,0 |
+> | transfer | %95,9 | 🔴 ▼ −1,3 | %94,0 | 🔴 ▼ −0,6 |
 >
 > Testi çalışmayan servisler: fraud, fast-gateway, notification
 
