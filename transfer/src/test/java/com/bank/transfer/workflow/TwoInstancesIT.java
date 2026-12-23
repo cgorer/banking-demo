@@ -5,7 +5,7 @@ import static com.bank.transfer.workflow.FakeParticipants.FRAUD_CHECK;
 import static com.bank.transfer.workflow.FakeParticipants.HOLD;
 import static com.bank.transfer.workflow.FakeParticipants.PAYMENT;
 import static com.bank.transfer.workflow.FakeParticipants.QUERY;
-import static com.bank.transfer.workflow.FakeParticipants.success;
+import static com.bank.transfer.workflow.FakeParticipants.STORED_ACCEPTANCE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -103,7 +103,7 @@ class TwoInstancesIT {
   void killedInstancesTransfersAreCompletedByTheOther() throws Exception {
     var answers = new CountDownLatch(1);
     try {
-      PARTICIPANTS.answer(QUERY, success("status", "ACCEPTED"));
+      PARTICIPANTS.answer(QUERY, STORED_ACCEPTANCE);
       var ids = saveAndWaitUntilPaymentsAreSent(answers);
 
       first.process().destroyForcibly().waitFor();

@@ -6,7 +6,6 @@ import static com.bank.transfer.workflow.FakeParticipants.HOLD;
 import static com.bank.transfer.workflow.FakeParticipants.PAYMENT;
 import static com.bank.transfer.workflow.FakeParticipants.RELEASE;
 import static com.bank.transfer.workflow.FakeParticipants.fails;
-import static com.bank.transfer.workflow.FakeParticipants.problem;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.bank.transfer.workflow.FakeParticipants.GrpcAnswer;
@@ -50,7 +49,7 @@ class TemporaryFailureIT extends WorkflowScenario {
 
   @Test
   void paymentIsSentAgainWhenItWasNotProcessed() {
-    PARTICIPANTS.answerFirst(PAYMENT, problem(503, "TEMPORARILY_UNAVAILABLE"));
+    PARTICIPANTS.answerFirst(PAYMENT, UNAVAILABLE);
 
     var id = runToCompletion();
 

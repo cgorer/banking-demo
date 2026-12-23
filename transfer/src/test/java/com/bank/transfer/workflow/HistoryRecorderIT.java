@@ -2,12 +2,13 @@ package com.bank.transfer.workflow;
 
 import static com.bank.transfer.workflow.FakeParticipants.PAYMENT;
 import static com.bank.transfer.workflow.FakeParticipants.QUERY;
-import static com.bank.transfer.workflow.FakeParticipants.problem;
-import static com.bank.transfer.workflow.FakeParticipants.success;
-import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.bank.transfer.workflow.FakeParticipants.STORED_ACCEPTANCE;
+import static com.bank.transfer.workflow.FakeParticipants.fails;
+import static com.bank.transfer.workflow.FakeParticipants.losesTheAnswer;
+import static com.bank.transfer.workflow.FakeParticipants.rejects;
 
-import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
-import com.github.tomakehurst.wiremock.http.Fault;
+import com.bank.fastgateway.v1.PaymentRejection;
+import io.grpc.Status;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -24,9 +25,6 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 @EnabledIfSystemProperty(named = "histories.version", matches = "v\\d+")
 class HistoryRecorderIT extends WorkflowScenario {
 
-  private static final ResponseDefinitionBuilder NO_ANSWER =
-      aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER);
-
   @Test
   void completed() throws IOException {
     record("completed");
@@ -34,30 +32,30 @@ class HistoryRecorderIT extends WorkflowScenario {
 
   @Test
   void rejected() throws IOException {
-    PARTICIPANTS.answer(PAYMENT, problem(422, "FAST_REJECTED"));
+    PARTICIPANTS.answer(PAYMENT, rejects(PaymentRejection.FAST_REJECTED));
 
     record("rejected");
   }
 
   @Test
   void paymentRetried() throws IOException {
-    PARTICIPANTS.answerFirst(PAYMENT, problem(503, "TEMPORARILY_UNAVAILABLE"));
+    PARTICIPANTS.answerFirst(PAYMENT, fails(Status.Code.UNAVAILABLE, "TEMPORARILY_UNAVAILABLE"));
 
     record("payment-retried");
   }
 
   @Test
   void uncertainAccepted() throws IOException {
-    PARTICIPANTS.answer(PAYMENT, NO_ANSWER);
-    PARTICIPANTS.answer(QUERY, success("status", "ACCEPTED"));
+    PARTICIPANTS.answer(PAYMENT, losesTheAnswer());
+    PARTICIPANTS.answer(QUERY, STORED_ACCEPTANCE);
 
     record("uncertain-accepted");
   }
 
   @Test
   void uncertainRejected() throws IOException {
-    PARTICIPANTS.answer(PAYMENT, problem(422, "FAST_REJECTED"));
-    PARTICIPANTS.answerFirst(PAYMENT, NO_ANSWER);
+    PARTICIPANTS.answer(PAYMENT, rejects(PaymentRejection.FAST_REJECTED));
+    PARTICIPANTS.answerFirst(PAYMENT, losesTheAnswer());
 
     record("uncertain-rejected");
   }

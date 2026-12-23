@@ -70,7 +70,6 @@ class ParticipantGrpcIT {
   static void timeouts(DynamicPropertyRegistry registry) {
     registry.add("participants.connect-timeout", () -> CONNECT_TIMEOUT);
     for (var name : List.of("account", "fraud", "fast-gateway")) {
-      registry.add("participants." + name + ".base-url", () -> "http://localhost:1");
       registry.add("participants." + name + ".response-timeout", () -> RESPONSE_TIMEOUT);
     }
   }

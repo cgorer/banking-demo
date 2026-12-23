@@ -31,7 +31,6 @@
     <spotless.version>3.12.0</spotless.version>
     <json-schema-validator.version>3.0.9</json-schema-validator.version>
     <temporal.version>1.42.0</temporal.version>
-    <wiremock.version>3.13.3</wiremock.version>
   </properties>
 
   <dependencyManagement>
@@ -50,11 +49,6 @@
         <groupId>io.temporal</groupId>
         <artifactId>temporal-testing</artifactId>
         <version>${temporal.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>org.wiremock</groupId>
-        <artifactId>wiremock-standalone</artifactId>
-        <version>${wiremock.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>

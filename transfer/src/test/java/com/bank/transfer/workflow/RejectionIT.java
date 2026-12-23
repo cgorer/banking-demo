@@ -5,11 +5,11 @@ import static com.bank.transfer.workflow.FakeParticipants.HOLD;
 import static com.bank.transfer.workflow.FakeParticipants.PAYMENT;
 import static com.bank.transfer.workflow.FakeParticipants.RELEASE;
 import static com.bank.transfer.workflow.FakeParticipants.fails;
-import static com.bank.transfer.workflow.FakeParticipants.problem;
 import static com.bank.transfer.workflow.FakeParticipants.rejects;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.bank.account.v1.PlaceHoldResponse;
+import com.bank.fastgateway.v1.PaymentRejection;
 import com.bank.fraud.v1.CheckTransferResponse;
 import io.grpc.Status;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
@@ -52,7 +52,7 @@ class RejectionIT extends WorkflowScenario {
 
   @Test
   void ac07_holdIsReleasedBeforeTheCustomerSeesTheRejection() {
-    PARTICIPANTS.answer(PAYMENT, problem(422, "RECEIVER_ACCOUNT_CLOSED"));
+    PARTICIPANTS.answer(PAYMENT, rejects(PaymentRejection.RECEIVER_ACCOUNT_CLOSED));
     var statusDuringRelease = new CopyOnWriteArrayList<String>();
     PARTICIPANTS.onCall(call -> {
       if (call.operation().equals(RELEASE)) {
@@ -92,7 +92,7 @@ class RejectionIT extends WorkflowScenario {
 
   @Test
   void unexpectedPaymentAnswerIsLeftForReviewWithTheHoldInPlace() {
-    PARTICIPANTS.answer(PAYMENT, problem(409, "IDEMPOTENCY_CONFLICT"));
+    PARTICIPANTS.answer(PAYMENT, fails(Status.Code.FAILED_PRECONDITION, "IDEMPOTENCY_CONFLICT"));
 
     var id = startTransfer();
     awaitWorkflow(id, WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_FAILED);

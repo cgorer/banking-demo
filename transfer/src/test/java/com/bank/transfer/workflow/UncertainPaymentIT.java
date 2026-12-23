@@ -4,19 +4,22 @@ import static com.bank.transfer.workflow.FakeParticipants.CAPTURE;
 import static com.bank.transfer.workflow.FakeParticipants.FRAUD_CHECK;
 import static com.bank.transfer.workflow.FakeParticipants.HOLD;
 import static com.bank.transfer.workflow.FakeParticipants.PAYMENT;
+import static com.bank.transfer.workflow.FakeParticipants.PAYMENT_NOT_FOUND;
 import static com.bank.transfer.workflow.FakeParticipants.QUERY;
 import static com.bank.transfer.workflow.FakeParticipants.RELEASE;
+import static com.bank.transfer.workflow.FakeParticipants.STORED_ACCEPTANCE;
+import static com.bank.transfer.workflow.FakeParticipants.fails;
+import static com.bank.transfer.workflow.FakeParticipants.failsWithoutDetail;
 import static com.bank.transfer.workflow.FakeParticipants.losesTheAnswer;
-import static com.bank.transfer.workflow.FakeParticipants.outsideContract;
-import static com.bank.transfer.workflow.FakeParticipants.problem;
-import static com.bank.transfer.workflow.FakeParticipants.success;
-import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.bank.transfer.workflow.FakeParticipants.rejects;
+import static com.bank.transfer.workflow.FakeParticipants.storedRejection;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
-import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
-import com.github.tomakehurst.wiremock.http.Fault;
+import com.bank.fastgateway.v1.PaymentRejection;
+import com.bank.transfer.workflow.FakeParticipants.GrpcAnswer;
+import io.grpc.Status;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.failure.ApplicationFailure;
 import java.time.Duration;
@@ -24,23 +27,18 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.EnumSource.Mode;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /** Cevabı gelmeyen çağrılar (SPEC 4.3): işin yapılıp yapılmadığı bilinmez. */
 class UncertainPaymentIT extends WorkflowScenario {
 
-  private static final ResponseDefinitionBuilder NO_ANSWER =
-      aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER);
-  private static final ResponseDefinitionBuilder UNAVAILABLE =
-      problem(503, "TEMPORARILY_UNAVAILABLE");
-  private static final ResponseDefinitionBuilder ACCEPTED = success("status", "ACCEPTED");
-  private static final ResponseDefinitionBuilder STORED_REJECTION =
-      aResponse()
-          .withHeader("Content-Type", "application/json")
-          .withBody(
-              "{\"transferId\":\"{{request.pathSegments.[1]}}\",\"status\":\"REJECTED\","
-                  + "\"rejectionCode\":\"FAST_REJECTED\"}");
+  private static final GrpcAnswer<?> NO_ANSWER = losesTheAnswer();
+  private static final GrpcAnswer<?> UNAVAILABLE =
+      fails(Status.Code.UNAVAILABLE, "TEMPORARILY_UNAVAILABLE");
+  private static final GrpcAnswer<?> INVALID_REQUEST =
+      fails(Status.Code.INVALID_ARGUMENT, "INVALID_REQUEST");
 
   @Autowired PaymentActivities activities;
 
@@ -56,9 +54,9 @@ class UncertainPaymentIT extends WorkflowScenario {
   }
 
   @Test
-  void ac14_acceptedPaymentIsNotSentAgain() {
+  void ac14_ac63_acceptedPaymentIsNotSentAgain() {
     PARTICIPANTS.answer(PAYMENT, NO_ANSWER);
-    PARTICIPANTS.answer(QUERY, ACCEPTED);
+    PARTICIPANTS.answer(QUERY, STORED_ACCEPTANCE);
 
     var id = runToCompletion();
 
@@ -91,7 +89,7 @@ class UncertainPaymentIT extends WorkflowScenario {
 
     assertThat(PARTICIPANTS.callsFor(id)).doesNotContain(RELEASE, CAPTURE);
     assertStatus(id, "PENDING");
-    PARTICIPANTS.answer(QUERY, ACCEPTED);
+    PARTICIPANTS.answer(QUERY, STORED_ACCEPTANCE);
     awaitWorkflow(id, WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED);
     assertStatus(id, "COMPLETED");
   }
@@ -99,7 +97,7 @@ class UncertainPaymentIT extends WorkflowScenario {
   @Test
   void ac18_holdIsReleasedWhenTheOtherBankTurnsOutToHaveRejected() {
     PARTICIPANTS.answer(PAYMENT, NO_ANSWER);
-    PARTICIPANTS.answer(QUERY, STORED_REJECTION);
+    PARTICIPANTS.answer(QUERY, storedRejection(PaymentRejection.FAST_REJECTED));
 
     var id = runToCompletion();
 
@@ -108,11 +106,12 @@ class UncertainPaymentIT extends WorkflowScenario {
     assertStatus(id, "REJECTED");
   }
 
+  /** Bu kodları kütüphane kendisi de üretir; hiçbiri ödemenin yapılmadığını kanıtlamaz. */
   @ParameterizedTest
-  @ValueSource(ints = {500, 502, 503})
-  void ac19_errorThatDoesNotProveAnythingIsFollowedByAQuery(int status) {
-    PARTICIPANTS.answer(PAYMENT, outsideContract(status));
-    PARTICIPANTS.answer(QUERY, ACCEPTED);
+  @EnumSource(value = Status.Code.class, mode = Mode.EXCLUDE, names = "OK")
+  void ac19_ac67_errorThatDoesNotProveAnythingIsFollowedByAQuery(Status.Code code) {
+    PARTICIPANTS.answer(PAYMENT, failsWithoutDetail(code));
+    PARTICIPANTS.answer(QUERY, STORED_ACCEPTANCE);
 
     var id = runToCompletion();
 
@@ -126,24 +125,30 @@ class UncertainPaymentIT extends WorkflowScenario {
     var id = runToCompletion();
 
     for (var answer :
-        List.of(UNAVAILABLE, NO_ANSWER, outsideContract(500), problem(400, "INVALID_REQUEST"))) {
+        List.of(
+            UNAVAILABLE,
+            NO_ANSWER,
+            failsWithoutDetail(Status.Code.INTERNAL),
+            failsWithoutDetail(Status.Code.NOT_FOUND),
+            storedRejection(PaymentRejection.PAYMENT_REJECTION_UNSPECIFIED),
+            INVALID_REQUEST)) {
       PARTICIPANTS.answer(QUERY, answer);
       assertUnresolved(id);
     }
 
-    PARTICIPANTS.answer(QUERY, problem(404, "PAYMENT_NOT_FOUND"));
+    PARTICIPANTS.answer(QUERY, PAYMENT_NOT_FOUND);
     for (var answer :
         List.of(
             UNAVAILABLE,
             NO_ANSWER,
-            outsideContract(422),
-            problem(400, "INVALID_REQUEST"),
-            problem(409, "IDEMPOTENCY_CONFLICT"))) {
+            failsWithoutDetail(Status.Code.FAILED_PRECONDITION),
+            INVALID_REQUEST,
+            fails(Status.Code.FAILED_PRECONDITION, "IDEMPOTENCY_CONFLICT"))) {
       PARTICIPANTS.answer(PAYMENT, answer);
       assertUnresolved(id);
     }
 
-    PARTICIPANTS.answer(PAYMENT, problem(422, "RECEIVER_ACCOUNT_CLOSED"));
+    PARTICIPANTS.answer(PAYMENT, rejects(PaymentRejection.RECEIVER_ACCOUNT_CLOSED));
     assertThat(activities.resolvePayment(id))
         .isEqualTo(new StepResult(422, "RECEIVER_ACCOUNT_CLOSED"));
   }

@@ -27,12 +27,14 @@ class ParticipantPropertiesTest {
         .isEqualTo(
             new ParticipantProperties(
                 Duration.ofSeconds(1),
-                new Endpoint(null, Duration.ofSeconds(2)),
-                new Endpoint(null, Duration.ofSeconds(2)),
-                new Endpoint("http://localhost:8382", Duration.ofSeconds(5))));
+                new Endpoint(Duration.ofSeconds(2)),
+                new Endpoint(Duration.ofSeconds(2)),
+                new Endpoint(Duration.ofSeconds(5))));
     assertThat(grpcChannels.getChannel().get("account").getTarget())
         .isEqualTo("dns:///localhost:9182");
     assertThat(grpcChannels.getChannel().get("fraud").getTarget())
         .isEqualTo("dns:///localhost:9282");
+    assertThat(grpcChannels.getChannel().get("fast-gateway").getTarget())
+        .isEqualTo("dns:///localhost:9382");
   }
 }
