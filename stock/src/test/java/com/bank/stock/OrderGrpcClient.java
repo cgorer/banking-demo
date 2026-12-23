@@ -12,6 +12,7 @@ import io.grpc.Metadata;
 import io.grpc.StatusRuntimeException;
 import io.grpc.protobuf.StatusProto;
 import io.grpc.stub.MetadataUtils;
+import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
@@ -26,6 +27,8 @@ import java.util.function.Function;
 class OrderGrpcClient implements AutoCloseable {
 
   static final String SENDER = "TR060006200000000000001001";
+
+  static final String NO_ANSWER = "DEADLINE_EXCEEDED";
 
   private static final Metadata.Key<String> LOG_ID =
       Metadata.Key.of("x-transfer-id", Metadata.ASCII_STRING_MARSHALLER);
@@ -48,7 +51,22 @@ class OrderGrpcClient implements AutoCloseable {
     return place(orderId.toString(), SENDER, symbol, 1, price);
   }
 
+  /** Orchestrator gibi, {@code patience} dolunca vazgeçer. */
+  String placeWithin(Duration patience, UUID orderId, String symbol) {
+    return place(orderId.toString(), SENDER, symbol, 1, "100.00", patience);
+  }
+
   String place(String orderId, String senderIban, String symbol, long quantity, String price) {
+    return place(orderId, senderIban, symbol, quantity, price, Duration.ofSeconds(10));
+  }
+
+  private String place(
+      String orderId,
+      String senderIban,
+      String symbol,
+      long quantity,
+      String price,
+      Duration patience) {
     var request =
         PlaceOrderRequest.newBuilder()
             .setOrderId(orderId)
@@ -57,14 +75,16 @@ class OrderGrpcClient implements AutoCloseable {
             .setQuantity(quantity)
             .setPrice(price)
             .build();
-    return resultOf(stub -> {
-      var answer = stub.placeOrder(request);
-      return switch (answer.getResultCase()) {
-        case EXECUTED -> "EXECUTED";
-        case REJECTION -> answer.getRejection().name();
-        case RESULT_NOT_SET -> "EMPTY";
-      };
-    });
+    return resultOf(
+        patience,
+        stub -> {
+          var answer = stub.placeOrder(request);
+          return switch (answer.getResultCase()) {
+            case EXECUTED -> "EXECUTED";
+            case REJECTION -> answer.getRejection().name();
+            case RESULT_NOT_SET -> "EMPTY";
+          };
+        });
   }
 
   String find(UUID orderId) {
@@ -73,15 +93,17 @@ class OrderGrpcClient implements AutoCloseable {
 
   String find(String orderId) {
     var request = GetOrderRequest.newBuilder().setOrderId(orderId).build();
-    return resultOf(stub -> {
-      var answer = stub.getOrder(request);
-      return switch (answer.getResultCase()) {
-        case EXECUTED -> "EXECUTED";
-        case REJECTION -> answer.getRejection().name();
-        case NOT_FOUND -> "NOT_FOUND";
-        case RESULT_NOT_SET -> "EMPTY";
-      };
-    });
+    return resultOf(
+        Duration.ofSeconds(10),
+        stub -> {
+          var answer = stub.getOrder(request);
+          return switch (answer.getResultCase()) {
+            case EXECUTED -> "EXECUTED";
+            case REJECTION -> answer.getRejection().name();
+            case NOT_FOUND -> "NOT_FOUND";
+            case RESULT_NOT_SET -> "EMPTY";
+          };
+        });
   }
 
   ManagedChannel channel() {
@@ -93,10 +115,10 @@ class OrderGrpcClient implements AutoCloseable {
     channel.shutdownNow();
   }
 
-  private String resultOf(Function<OrderServiceBlockingStub, String> call) {
+  private String resultOf(Duration patience, Function<OrderServiceBlockingStub, String> call) {
     var stub =
         OrderServiceGrpc.newBlockingStub(channel)
-            .withDeadlineAfter(10, TimeUnit.SECONDS)
+            .withDeadlineAfter(patience.toMillis(), TimeUnit.MILLISECONDS)
             .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers));
     try {
       return call.apply(stub);
@@ -107,6 +129,9 @@ class OrderGrpcClient implements AutoCloseable {
 
   private static String describe(StatusRuntimeException error) {
     var status = error.getStatus();
+    if (status.getCode().name().equals(NO_ANSWER)) {
+      return NO_ANSWER;
+    }
     var details = StatusProto.fromThrowable(error).getDetailsList();
     if (details.isEmpty()) {
       return "%s (%s)".formatted(status.getCode(), status.getDescription());

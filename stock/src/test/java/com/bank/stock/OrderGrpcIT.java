@@ -1,18 +1,23 @@
 package com.bank.stock;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import io.grpc.reflection.v1.ServerReflectionGrpc;
 import io.grpc.reflection.v1.ServerReflectionRequest;
 import io.grpc.reflection.v1.ServerReflectionResponse;
 import io.grpc.reflection.v1.ServiceResponse;
 import io.grpc.stub.StreamObserver;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
@@ -23,6 +28,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.grpc.test.autoconfigure.LocalGrpcServerPort;
 import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -43,6 +49,8 @@ class OrderGrpcIT {
   private static final String OTHER_SYMBOL = "ASELS";
   private static final String OTHER_SENDER = "TR760006200000000000001002";
   private static final String VALID_ID = "7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34";
+
+  private static final Duration PATIENCE = Duration.ofMillis(500);
 
   @LocalGrpcServerPort int grpcPort;
   @LocalServerPort int httpPort;
@@ -102,6 +110,70 @@ class OrderGrpcIT {
       }
     }
     assertThat(savedOrders()).isEqualTo(1);
+  }
+
+  // --- Cevap vermeyen modlar ---
+
+  @ParameterizedTest
+  @CsvSource({"ACCEPT_NO_RESPONSE, EXECUTED", "DROP_NO_RESPONSE, NOT_FOUND"})
+  void ac14_ac15_queryTellsWhatHappenedToTheUnansweredOrder(String mode, String found) {
+    rest.setMode(SYMBOL, mode, 1);
+
+    assertThat(orders.placeWithin(PATIENCE, orderId, SYMBOL)).isEqualTo(OrderGrpcClient.NO_ANSWER);
+
+    assertThat(orders.find(orderId)).isEqualTo(found);
+    assertThat(orders.place(orderId, SYMBOL, "100.00")).isEqualTo("EXECUTED");
+  }
+
+  @Test
+  void unansweredOrdersHoldNoThread() throws Exception {
+    rest.setMode(SYMBOL, "ACCEPT_NO_RESPONSE");
+    var ids = new ArrayList<UUID>();
+    var pending = new ArrayList<Future<String>>();
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      for (var i = 0; i < 50; i++) {
+        var id = UUID.randomUUID();
+        ids.add(id);
+        pending.add(executor.submit(() -> orders.placeWithin(Duration.ofSeconds(5), id, SYMBOL)));
+      }
+      await()
+          .atMost(Duration.ofSeconds(4))
+          .untilAsserted(() -> {
+            assertThat(ids).allSatisfy(id -> assertThat(saved(id)).isEqualTo(1));
+            assertThat(threadsInsideTheService()).isEmpty();
+          });
+
+      assertThat(pending).as("çağrılar hâlâ cevap bekliyor").noneMatch(Future::isDone);
+    }
+  }
+
+  /** Ayrı bir uygulama açar; bekleyen çağrı varken kapatır. */
+  @Test
+  void pendingOrderDoesNotDelayShutdown() throws Exception {
+    var application =
+        new SpringApplicationBuilder(StockApplication.class)
+            .run(
+                "--server.port=0",
+                "--spring.datasource.url=" + database.getJdbcUrl(),
+                "--spring.datasource.username=" + database.getUsername(),
+                "--spring.datasource.password=" + database.getPassword());
+    var port =
+        application.getEnvironment().getRequiredProperty("local.grpc.server.port", Integer.class);
+    try (application;
+        var other = new OrderGrpcClient(port);
+        var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      rest.setMode(SYMBOL, "ACCEPT_NO_RESPONSE");
+      var pending =
+          executor.submit(() -> other.placeWithin(Duration.ofSeconds(20), orderId, SYMBOL));
+      await().atMost(Duration.ofSeconds(5)).until(() -> saved(orderId) == 1);
+
+      var startedAt = System.nanoTime();
+      application.close();
+
+      assertThat(Duration.ofNanos(System.nanoTime() - startedAt)).isLessThan(Duration.ofSeconds(5));
+      // Servisin bilinçli hatası gibi görünmemeli; çağıran sonucu belirsiz saymalı.
+      assertThat(pending.get(5, TimeUnit.SECONDS)).matches("(CANCELLED|UNAVAILABLE) \\(.*\\)");
+    }
   }
 
   // --- Hatalar (SPEC 19.3.2) ---
@@ -188,10 +260,12 @@ class OrderGrpcIT {
         .allSatisfy(line -> assertThat(line).contains("[" + orderId + "]"));
   }
 
-  /** gRPC thread'leri yeniden kullanır; önceki emrin kimliği sonrakinin loguna yazılmamalı. */
+  /** gRPC thread'leri yeniden kullanır; cevapsız kalan çağrının kimliği de geride kalmamalı. */
   @Test
   void callWithoutAnIdNeverShowsTheIdOfAnEarlierCall(CapturedOutput output) {
     orders.sendLogId(orderId.toString());
+    rest.setMode(SYMBOL, "DROP_NO_RESPONSE", 1);
+    orders.placeWithin(PATIENCE, orderId, SYMBOL);
     for (var i = 0; i < 20; i++) {
       orders.place(orderId, SYMBOL, "100.00");
     }
@@ -262,6 +336,15 @@ class OrderGrpcIT {
 
   private static List<String> errorLines(CapturedOutput output) {
     return output.getOut().lines().filter(line -> line.contains("Beklenmeyen hata")).toList();
+  }
+
+  private static List<Thread> threadsInsideTheService() {
+    return Thread.getAllStackTraces().entrySet().stream()
+        .filter(thread ->
+            List.of(thread.getValue()).stream()
+                .anyMatch(frame -> frame.getClassName().endsWith("OrderGrpcService")))
+        .map(Map.Entry::getKey)
+        .toList();
   }
 
   private int saved(UUID id) {

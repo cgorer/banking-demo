@@ -32,6 +32,10 @@ class OrderGrpcService extends OrderServiceGrpc.OrderServiceImplBase {
     this.service = service;
   }
 
+  /**
+   * Cevap vermeyen modda metot cevap yazmadan döner: thread boşa çıkar, çağrı çağıranın deadline'ı
+   * dolana kadar açık kalır.
+   */
   @Override
   public void placeOrder(PlaceOrderRequest request, StreamObserver<PlaceOrderResponse> response) {
     var order =
@@ -43,7 +47,7 @@ class OrderGrpcService extends OrderServiceGrpc.OrderServiceImplBase {
                 request.getQuantity(),
                 Price.parse(request.getPrice())));
 
-    answer(response, placed(service.place(order)));
+    service.place(order).ifPresent(decision -> answer(response, placed(decision)));
   }
 
   @Override
