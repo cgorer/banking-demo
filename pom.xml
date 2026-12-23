@@ -27,6 +27,7 @@
 
   <properties>
     <java.version>25</java.version>
+    <jacoco.version>0.8.16</jacoco.version>
     <spotless.version>3.12.0</spotless.version>
     <json-schema-validator.version>3.0.9</json-schema-validator.version>
     <temporal.version>1.42.0</temporal.version>
@@ -106,4 +107,40 @@
       </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <!-- Birim ve entegrasyon testlerini tek dosyada ölçer: target/site/jacoco/ -->
+    <profile>
+      <id>coverage</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.jacoco</groupId>
+            <artifactId>jacoco-maven-plugin</artifactId>
+            <version>${jacoco.version}</version>
+            <executions>
+              <execution>
+                <goals>
+                  <goal>prepare-agent</goal>
+                </goals>
+              </execution>
+              <execution>
+                <id>report</id>
+                <phase>verify</phase>
+                <goals>
+                  <goal>report</goal>
+                </goals>
+                <configuration>
+                  <!-- .proto dosyalarından üretilen kod -->
+                  <excludes>
+                    <exclude>com/bank/*/v1/*</exclude>
+                  </excludes>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>

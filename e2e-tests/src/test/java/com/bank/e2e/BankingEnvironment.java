@@ -21,8 +21,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
+import org.testcontainers.containers.output.OutputFrame;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.lifecycle.Startables;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -69,7 +71,7 @@ final class BankingEnvironment {
 
   /** Aynı veritabanını ve aynı DNS adını paylaşır; {@code transfer} ikisine de çağrı yapar. */
   final GenericContainer<?> secondAccount =
-      application("account", 8182).dependsOn(account.application);
+      application("account", 8182, "account-2").dependsOn(account.application);
 
   final Service fraud = new Service("fraud", 8282);
   final Service fastGateway = new Service("fast-gateway", 8382);
@@ -242,8 +244,7 @@ final class BankingEnvironment {
     }
   }
 
-  /** Bir servis ve yalnızca onun kullandığı veritabanı. */
-  private GenericContainer<?> application(String name, int port) {
+  private GenericContainer<?> application(String name, int port, String logName) {
     var application =
         new GenericContainer<>("eclipse-temurin:25-jre-alpine")
             .withNetwork(network)
@@ -254,12 +255,14 @@ final class BankingEnvironment {
             .withEnv("SPRING_DATASOURCE_USERNAME", name)
             .withEnv("SPRING_DATASOURCE_PASSWORD", name)
             .withExposedPorts(port)
+            .withLogConsumer(writeTo(Path.of("target", logName + ".log")))
             .waitingFor(
                 Wait.forHttp("/actuator/health").withStartupTimeout(Duration.ofSeconds(90)));
     publishOnFreePort(application, port);
     return application;
   }
 
+  /** Bir servis ve yalnızca onun kullandığı veritabanı. */
   final class Service {
 
     private final int port;
@@ -275,7 +278,7 @@ final class BankingEnvironment {
               .withDatabaseName(name)
               .withUsername(name)
               .withPassword(name);
-      this.application = application(name, port).dependsOn(database);
+      this.application = application(name, port, name).dependsOn(database);
       publishOnFreePort(database, PostgreSQLContainer.POSTGRESQL_PORT);
     }
 
@@ -343,6 +346,24 @@ final class BankingEnvironment {
   private static void publishOnFreePort(GenericContainer<?> container, int port) {
     try (var free = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
       container.setPortBindings(List.of("127.0.0.1:%d:%d".formatted(free.getLocalPort(), port)));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /** Konteynerler testten sonra silinir; düşen testin logları dosyada kalır. */
+  private static Consumer<OutputFrame> writeTo(Path file) {
+    try {
+      var log = Files.newOutputStream(file);
+      return frame -> {
+        try {
+          if (frame.getBytes() != null) {
+            log.write(frame.getBytes());
+          }
+        } catch (IOException e) {
+          throw new UncheckedIOException(e);
+        }
+      };
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }

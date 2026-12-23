@@ -159,7 +159,8 @@ class TransferApiIT {
 
   @Test
   void ac26_concurrentRequestsWithTheSameKeyStartOneWorkflow() throws Exception {
-    var earlierWorkflows = workflowIds();
+    var marker =
+        "transfer-" + transfers.create(key + "-0", SENDER, RECEIVER, "100.00").json("/transferId");
     Callable<TransferClient.Response> call =
         () -> transfers.create(key, SENDER, RECEIVER, "100.00");
     var transferIds = new HashSet<String>();
@@ -172,10 +173,12 @@ class TransferApiIT {
       }
     }
     assertThat(transferIds).hasSize(1);
-    assertThat(count("transfer")).isEqualTo(1);
+    assertThat(count("transfer")).isEqualTo(2);
     var expected = "transfer-" + transferIds.iterator().next();
-    await().atMost(Duration.ofSeconds(5)).until(() -> workflowIds().contains(expected));
-    assertThat(workflowIds()).hasSize(earlierWorkflows.size() + 1);
+    await()
+        .during(Duration.ofMillis(500))
+        .atMost(Duration.ofSeconds(5))
+        .untilAsserted(() -> assertThat(workflowsStartedAfter(marker)).containsExactly(expected));
   }
 
   @ParameterizedTest
@@ -237,10 +240,17 @@ class TransferApiIT {
     assertThat(count("transfer")).isZero();
   }
 
-  private Set<String> workflowIds() {
+  /**
+   * Temporal'ın listesi gecikmelidir: önceki testlerin workflow'ları listeye bu test sürerken
+   * girebilir. Bu yüzden listedeki değişime değil, başlama zamanına bakılır.
+   */
+  private Set<String> workflowsStartedAfter(String marker) {
+    var startedAt = temporal.newUntypedWorkflowStub(marker).describe().getStartTime();
     return temporal
-        .listExecutions("WorkflowType = 'TransferWorkflow'")
+        .listExecutions(
+            "WorkflowType = 'TransferWorkflow' AND StartTime >= '%s'".formatted(startedAt))
         .map(workflow -> workflow.getExecution().getWorkflowId())
+        .filter(id -> !id.equals(marker))
         .collect(Collectors.toSet());
   }
 

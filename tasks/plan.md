@@ -1,6 +1,6 @@
 # Uygulama Planı: FAST Havale Sistemi — V1
 
-Kaynak spec: `SPEC.md` ve onu değiştiren `SPEC-temporal.md` (metinde "T"; çelişirlerse o geçerlidir). Aşama 6: `SPEC-hisse.md`. Aşama 7: `SPEC.md` 18. bölüm. Aşama 8: `SPEC.md` 19. bölüm
+Kaynak spec: `SPEC.md` ve onu değiştiren `SPEC-temporal.md` (metinde "T"; çelişirlerse o geçerlidir). Aşama 6: `SPEC-hisse.md`. Aşama 7: `SPEC.md` 18. bölüm. Aşama 8: `SPEC.md` 19. bölüm. Aşama 9: `SPEC.md` 20. bölüm
 
 Görevler GitHub Issues'da izlenir: [huseyinbabal/banking-demo](https://github.com/huseyinbabal/banking-demo/issues). Durum, kabul kriterleri ve doğrulama adımları oradadır; bu dosya yalnızca sırayı, teknik kararları ve riskleri tutar. `tasks/todo.md` yoktur.
 
@@ -56,6 +56,8 @@ flowchart LR
     77 --> 19
     77 --> 20
     73 --> 43
+    87 --> 88 --> 91
+    87 --> 89 --> 90 --> 91
 ```
 
 #1-#18, #32, #33, #58-#60, #62 ve #69-#75 tamamlandı. #19 bekletiliyor (`blocked`); yarım işi `feat/19-uctan-uca-hatalar` dalındadır.
@@ -64,9 +66,27 @@ flowchart LR
 
 **Paralel yapılabilir:** #11 bitince #12 ile #32; #16 bitince #17, #18 ve #33. #13-#16 aynı workflow kodunu değiştirdiği için sıralıdır. Aşama 8'de #69 bitince #70 ile #71, #71 bitince #73 ile #75 paraleldir; `transfer` geçişleri (#72, #74, #76) sıralıdır. Aşama 7 sıralıdır; her görev bir öncekinin kanıtına dayanır. #44 bitince #45 ve #48, #61 de bitince #47 paraleldir.
 
+**Aşama 9 (CI) öne alındı (2026-12-23):** #87-#90 tamamlandı; sıradaki görev #76'dır; yukarıdaki sıra oradan devam eder. #91 depo ayarıdır ve en az üç gerçek PR bekler, başka görevi durdurmaz.
+
 ## Görevler
 
-Liste yapılış sırasındadır: önce Aşama 8, sonra Aşama 7'nin kalanı, sonra diğer açık görevler.
+Liste yapılış sırasındadır: önce Aşama 9, sonra Aşama 8, sonra Aşama 7'nin kalanı, sonra diğer açık görevler.
+
+### [Aşama 9: CI (GitHub Actions)](https://github.com/huseyinbabal/banking-demo/milestone/9) — öncelikli
+
+Kaynak: `SPEC.md` 20. bölüm. Her görevin sonunda çalışan bir iş akışı vardır; sonraki görev ona bir iş ekler.
+
+1. [#87](https://github.com/huseyinbabal/banking-demo/issues/87) Lint ve değişen servisin testi
+2. [#88](https://github.com/huseyinbabal/banking-demo/issues/88) Coverage tablosu ve PR yorumu (önce: #87)
+3. [#89](https://github.com/huseyinbabal/banking-demo/issues/89) Uçtan uca testler `main`'de (önce: #87)
+4. [#90](https://github.com/huseyinbabal/banking-demo/issues/90) Docker imajları ve GHCR (önce: #87, #89)
+5. [#91](https://github.com/huseyinbabal/banking-demo/issues/91) `ci` kontrolünü birleştirme için zorunlu yap (önce: #88, #90; en az üç gerçek PR sonra)
+
+Kontrol noktası 1 (#87 sonrası): beş servisin testi GitHub makinesinde yeşildir. Süreye bağlı düşen test varsa önce o düzeltilir, tekrar denemeyle geçilmez.
+
+Kontrol noktası 2 (#90 sonrası): GHCR'dan çekilen imajlar Mac'te açılır; paketlerin herkese açılıp açılmayacağına depo sahibi karar verir.
+
+Kontrol noktası 3 (#91 öncesi): üç gerçek PR'da `ci` kod hatası dışında kırmızı olmamıştır; kural depo sahibinin onayıyla açılır.
 
 ### [Aşama 8: Servisler arası gRPC](https://github.com/huseyinbabal/banking-demo/milestone/8) — öncelikli
 
@@ -181,6 +201,8 @@ Geçici bir projede Java 25 ve Spring Boot 4.1.2 ile denendi (2026-12-22):
 | WireMock standalone 3.13.3 | Gecikme ve bağlantı koparma Spring Boot 4.1.2 ile sorunsuz çalıştı. 4.x henüz beta. |
 | Temporal: `temporal-spring-boot-starter` 1.42.0, sunucu `temporalio/temporal:1.11.0` | Java 25 ve Spring Boot 4.1.2 ile gerçek sunucuda çalıştı. Zaman aşımı workflow'a ayrı bir hata olarak ulaşıyor, aynı kimlik ikinci kez başlatılamıyor, testte beklemeler atlanabiliyor (T 4). |
 | gRPC kod üretimi: `protobuf-maven-plugin`, ayarı üst `pom.xml`'de | `protoc` ve gRPC eklentisinin sürümlerini Spring Boot yönetir. Kaynak `contracts/`'tır; katılımcı kendi dosyasını `includes` ile seçer. Mac'te ve Linux Docker imajında denendi (#69). |
+| Coverage: JaCoCo 0.8.16 | Java 25 ile beş serviste çalıştı. Üretilen gRPC kodu sayılmazsa satır %96,7-98,3 (SPEC 20.4). |
+| İmaj: `docker buildx bake` + `compose.yaml` | İki servis ve iki mimari tek Maven derlemesiyle çıktı; derleme katmanı `--platform=$BUILDPLATFORM` ister. |
 | Testcontainers 2 + `postgres:18-alpine` + Flyway | Birlikte açıldı ve migration çalıştı. |
 
 Denenmemiş tasarım kararları:
@@ -218,6 +240,8 @@ Denenmemiş tasarım kararları:
 | Aynı dosyalarda çakışma: #59 `compose.yaml`'ı, #59 ve #63 #19'un dalındaki e2e ortamını değiştirir | Düşük | Commit edilmemiş yerel `compose.yaml` değişikliği korunur; #19'a dönülünce dal güncellenir. |
 | gRPC'nin `UNAVAILABLE` kodunun hem bağlanılamayan hem işlenip kopan istekte gelmesi | Yüksek | #70'te gerçek ağda kanıtlandı; şüphede `UNKNOWN`. FAST en son geçer (#76). |
 | #61'in ertelenmesi: `notification-db` kapalıyken ya da bozuk mesajda bildirim atlanabilir | Orta | Para etkilenmez, olay `outbox`'ta kalır. Aşama 8 biter bitmez #61 yapılır. |
+| Süreye bağlı testlerin GitHub makinesinde düşmesi | Orta | #87'de görülür ve orada düzeltilir; otomatik tekrar yoktur. `ci` ancak üç gerçek PR'dan sonra zorunlu olur (#91). |
+| Uçtan uca hatanın `main`'e birleştikten sonra görülmesi | Orta | Karar (SPEC 20.10). PR'da derlenir; hatalı commit'in imajı GHCR'a gitmez. |
 | `protoc` ve gRPC eklentisinin Mac ile Docker derlemesinde farklı davranması | Giderildi | #69'da ikisinde de derlendi. |
 
 ## Açık sorular
