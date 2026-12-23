@@ -55,6 +55,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://fast-gateway-db:5432/fastgateway
     ports:
       - "127.0.0.1:8382:8382"
+      - "127.0.0.1:9382:9382"
     depends_on:
       fast-gateway-db:
         condition: service_healthy

@@ -6,6 +6,15 @@ server:
 spring:
   application:
     name: fast-gateway
+  grpc:
+    server:
+      port: 9382
+      shutdown:
+        # Cevap verilmeyen çağrılar kapanışı bekletmesin.
+        grace-period: 0s
+      # Sağlık HTTP'den okunur (/actuator/health).
+      health:
+        enabled: false
   jackson:
     deserialization:
       # "times": 1.5 sessizce 1 olmasın.
@@ -31,3 +40,8 @@ management:
   endpoint:
     health:
       show-components: always
+
+# Her satırda havalenin kimliği; havale dışındaki satırlarda [-].
+logging:
+  pattern:
+    correlation: "[%X{transferId:--}] "

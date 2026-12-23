@@ -6,6 +6,7 @@ import static org.awaitility.Awaitility.await;
 import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.grpc.test.autoconfigure.LocalGrpcServerPort;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -25,6 +26,7 @@ class DatabaseDownIT {
   private static final String RECEIVER = "TR540006400000000000002001";
 
   @LocalServerPort int port;
+  @LocalGrpcServerPort int grpcPort;
 
   @Test
   void answersTemporarilyUnavailableBeforeTheCallerTimesOut() throws Exception {
@@ -42,6 +44,16 @@ class DatabaseDownIT {
     assertThat(response.json("/code")).isEqualTo("TEMPORARILY_UNAVAILABLE");
     assertThat(fastGateway.find(UUID.randomUUID().toString()).status()).isEqualTo(503);
     assertThat(elapsed).isLessThan(Duration.ofSeconds(2));
+
+    try (var payments = new PaymentGrpcClient(grpcPort)) {
+      startedAt = System.nanoTime();
+      var result = payments.pay(UUID.randomUUID(), RECEIVER, "100.00");
+      elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
+
+      assertThat(result).isEqualTo("UNAVAILABLE TEMPORARILY_UNAVAILABLE");
+      assertThat(elapsed).isLessThan(Duration.ofSeconds(2));
+      assertThat(payments.find(UUID.randomUUID())).isEqualTo("UNAVAILABLE TEMPORARILY_UNAVAILABLE");
+    }
   }
 
   /** Konteyner durdurulmaz: boşa çıkan portu başka bir testin veritabanı alabilir. */
