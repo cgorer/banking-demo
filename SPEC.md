@@ -564,7 +564,7 @@ Topic `transfer.events`, 3 partition. Sözleşme: `contracts/transfer-events.sch
 
 - Kafka Connect içinde tek connector: `transfer-db`'nin yalnızca `outbox` tablosunu okur, Outbox Event Router ile `transfer.events`'e yazar.
 - PostgreSQL'in kendi eklentisi `pgoutput` kullanılır. `transfer-db` `wal_level=logical` ile çalışır; publication'ı Flyway migration'ı oluşturur.
-- Connector ayarı depoda durur (`debezium/transfer-outbox.json`). Compose'daki tek seferlik bir servis bunu `PUT` ile yükler; tekrar çalışması zararsızdır.
+- Connector ayarı depoda durur (`debezium/transfer-outbox.json`). Compose'daki `debezium-connector` servisi bunu `PUT` ile yükler, düşmüşse yeniden başlatır; tekrar çalışması zararsızdır. Servis açık kalır ve sağlık durumu connector'ın çalıştığını gösterir.
 - **Debezium uzun süre kapalı kalırsa** PostgreSQL okunmamış WAL'ı saklar ve disk dolabilir, bu da havaleleri durdurur. Bu yüzden `max_slot_wal_keep_size=1GB` verilir. Sınır aşılırsa slot geçersiz olur ve connector yeniden kurulmalıdır; olaylar `outbox` tablosundan yeniden üretilir.
 
 #### 18.3.4 Olayın okunması (`notification`)
@@ -600,7 +600,8 @@ Workflow'dan bildirim adımı çıkar; son adım sonucun yazılmasıdır. Günce
 | Parça | Sürüm | Not |
 |---|---|---|
 | Kafka | `apache/kafka:4.4.0` | KRaft, tek broker |
-| Debezium Connect | `quay.io/debezium/connect:3.7.1.Final` | |
+| Debezium Connect | `quay.io/debezium/connect:3.8.0.Final` | PostgreSQL 18 ile #59'da kanıtlandı |
+| Kafka UI | `ghcr.io/huseyinbabal/kafka-ui:0.1.1` | Yalnızca yerel ortamda, topic'leri izlemek için |
 | Spring Kafka | 4.1.2 | Sürümü Spring Boot yönetir; yalnızca `notification`'da |
 | Testcontainers Kafka | Spring Boot yönetir | Test bağımlılığı |
 
@@ -613,7 +614,7 @@ notification/                            Kafka consumer; bildirim API'si silinir
 compose.yaml                             kafka, connect ve connector kurulumu eklenir
 ```
 
-Yerel portlar (yalnızca 127.0.0.1): Kafka `19092`, Connect `18083`. Yaygın `8083`, hisse planındaki `transfer` örneklerine ayrılmıştır.
+Yerel portlar (yalnızca 127.0.0.1): Kafka `19092`, Connect `18083`, Kafka UI `18080` (`admin`/`admin`). Yaygın `8083`, hisse planındaki `transfer` örneklerine ayrılmıştır.
 
 Komutlar değişmez (`./mvnw clean verify`, `docker compose up -d --build --wait`). Akışı elle izlemek için:
 
@@ -649,8 +650,7 @@ Yeniler:
 
 ### 18.6 Riskler
 
-- **Debezium ile PostgreSQL 18:** İncelenen belge 18'i destekli diye açıkça anmıyor. Okunan belge 3.8 sürümüne ait, seçilen imaj 3.7.1. İlk görev bu ikisini gerçek ortamda kanıtlar; olmazsa sürüm yeniden kararlaştırılır.
-- **AC-59 belgede yazmıyor:** Router'ın ilk taramada okunan satırları nasıl işlediği belirtilmemiş. Aynı görevde sınanır.
+- **Belgede yazmayan iki davranış:** Debezium'un PostgreSQL 18 ile çalıştığı ve connector'dan önce yazılmış satırları gönderdiği (AC-59) belgede açıkça geçmiyor. İkisi de #59'daki uçtan uca testle kanıtlandı; Debezium sürümü değişirse bu test belirleyicidir.
 - **Bekleyen bildirim görünmez:** `notificationStatus` kalkınca biriken mesajlar yalnızca consumer lag'den ve DLT'den anlaşılır. Alarm kurulması kapsam dışıdır.
 - **Kaynak:** Kafka ve Connect iki JVM daha demektir; yerel ortam ve uçtan uca testler ağırlaşır.
 - **#19 ile çakışma:** Bekletilen dal aynı e2e dosyalarını değiştiriyor. Hangisi sonra birleşirse uyarlanır.

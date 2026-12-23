@@ -1,0 +1,27 @@
+{
+  "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+  "database.hostname": "transfer-db",
+  "database.port": "5432",
+  "database.user": "transfer",
+  "database.password": "transfer",
+  "database.dbname": "transfer",
+  "topic.prefix": "transfer-db",
+
+  "plugin.name": "pgoutput",
+  "slot.name": "transfer_outbox",
+  "publication.name": "transfer_outbox",
+  "publication.autocreate.mode": "disabled",
+  "table.include.list": "public.outbox",
+  "snapshot.mode": "initial",
+
+  "transforms": "outbox",
+  "transforms.outbox.type": "io.debezium.transforms.outbox.EventRouter",
+  "transforms.outbox.route.topic.replacement": "${routedByValue}.events",
+  "transforms.outbox.table.fields.additional.placement": "type:header:eventType",
+
+  "key.converter": "org.apache.kafka.connect.storage.StringConverter",
+  "value.converter": "org.apache.kafka.connect.storage.StringConverter",
+
+  "topic.creation.default.partitions": "3",
+  "topic.creation.default.replication.factor": "1"
+}
