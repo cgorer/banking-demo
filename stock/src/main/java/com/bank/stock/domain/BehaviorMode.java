@@ -4,5 +4,9 @@ package com.bank.stock.domain;
 public enum BehaviorMode {
   ACCEPT,
   REJECT,
-  UNAVAILABLE
+  UNAVAILABLE,
+  /** Emri gerçekleştirir, kaydeder, cevap vermez. */
+  ACCEPT_NO_RESPONSE,
+  /** Kaydetmez, cevap vermez. */
+  DROP_NO_RESPONSE
 }

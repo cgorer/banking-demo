@@ -35,22 +35,25 @@ public class OrderService {
   /**
    * İlk çağrıda karar verir ve saklar. Saklanan karar, simülatörün o anki modundan önce gelir ve
    * modun sayacını kullanmaz.
+   *
+   * @return karar; simülatör cevap vermeyecekse boş
    */
-  public OrderDecision place(Order order) {
+  public Optional<OrderDecision> place(Order order) {
     var stored = orders.find(order.orderId());
     if (stored.isPresent()) {
-      return repeat(order, stored.get());
+      return Optional.of(repeat(order, stored.get()));
     }
 
     var mode = transactions.execute(status -> applyMode(order, status));
     if (mode.isEmpty()) {
-      return repeat(order, orders.find(order.orderId()).orElseThrow());
+      return Optional.of(repeat(order, orders.find(order.orderId()).orElseThrow()));
     }
     log.info("Simülatör davranışı orderId={} mode={}", order.orderId(), mode.get());
     return switch (mode.get()) {
-      case ACCEPT -> OrderDecision.EXECUTED;
-      case REJECT -> OrderDecision.REJECTED;
+      case ACCEPT -> Optional.of(OrderDecision.EXECUTED);
+      case REJECT -> Optional.of(OrderDecision.REJECTED);
       case UNAVAILABLE -> throw new SimulatedOutageException();
+      case ACCEPT_NO_RESPONSE, DROP_NO_RESPONSE -> Optional.empty();
     };
   }
 
@@ -63,9 +66,10 @@ public class OrderService {
     var mode = behaviors.use(order.symbol());
     var saved =
         switch (mode) {
-          case ACCEPT -> orders.saveIfAbsent(new DecidedOrder(order, OrderDecision.EXECUTED));
+          case ACCEPT, ACCEPT_NO_RESPONSE ->
+              orders.saveIfAbsent(new DecidedOrder(order, OrderDecision.EXECUTED));
           case REJECT -> orders.saveIfAbsent(new DecidedOrder(order, OrderDecision.REJECTED));
-          case UNAVAILABLE -> true;
+          case UNAVAILABLE, DROP_NO_RESPONSE -> true;
         };
     if (!saved) {
       status.setRollbackOnly();
