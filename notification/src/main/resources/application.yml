@@ -17,6 +17,16 @@ spring:
     hikari:
       # Çağıranın 2 sn'lik cevap süresinden kısa: veritabanı yoksa zamanında 503 dönebilelim.
       connection-timeout: 1000
+  kafka:
+    # Compose ve canlı ortam SPRING_KAFKA_BOOTSTRAP_SERVERS ile ezer.
+    bootstrap-servers: localhost:19092
+    consumer:
+      group-id: notification
+      # Kaydı olmayan grup en baştan okur; servis açılmadan önceki olaylar atlanmaz.
+      auto-offset-reset: earliest
+      properties:
+        # Topic'i partition sayısını bilen Debezium açar; istemcinin varsayılanı onu kendisi açmaktır.
+        "[allow.auto.create.topics]": false
 
 management:
   endpoint:

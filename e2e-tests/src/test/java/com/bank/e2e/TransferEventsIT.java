@@ -15,7 +15,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Outbox satırı gerçek Debezium ile Kafka'ya ulaşır (SPEC 18.3.3). */
+/** Outbox satırı gerçek Debezium ile Kafka'ya, oradan bildirime ulaşır (SPEC 18.3.3, 18.3.4). */
 class TransferEventsIT {
 
   private static final String TOPIC = "transfer.events";
@@ -54,6 +54,31 @@ class TransferEventsIT {
     awaitOnlyEventOf(bank.transferBeforeConnector);
 
     assertThat(bank.kafka.describe(TOPIC)).contains("PartitionCount: 3");
+  }
+
+  /**
+   * Bildirim REST ile de gittiği için gerçek bir havale Kafka yolunu kanıtlamaz. Havalesi olmayan
+   * bu olay {@code notification}'a yalnızca Kafka'dan ulaşabilir.
+   */
+  @Test
+  void ac38_eventAloneIsEnoughForTheNotification() {
+    var id = UUID.randomUUID();
+    bank.transfer.execute(
+        """
+        INSERT INTO outbox (id, aggregatetype, aggregateid, type, payload)
+        SELECT gen_random_uuid(), aggregatetype, '%1$s', type,
+               jsonb_set(payload, '{transferId}', '"%1$s"')
+        FROM outbox WHERE aggregateid = '%2$s'
+        """
+            .formatted(id, bank.transferBeforeConnector));
+
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(() ->
+            assertThat(
+                    bank.notification.query(
+                        "SELECT outcome FROM notification WHERE transfer_id = '%s'".formatted(id)))
+                .containsExactly("COMPLETED"));
   }
 
   private BankingEnvironment.Event awaitOnlyEventOf(String transferId) {

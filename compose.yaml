@@ -67,10 +67,13 @@ services:
         SERVICE: notification
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://notification-db:5432/notification
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     ports:
       - "127.0.0.1:8482:8482"
     depends_on:
       notification-db:
+        condition: service_healthy
+      kafka:
         condition: service_healthy
     healthcheck:
       <<: *healthy

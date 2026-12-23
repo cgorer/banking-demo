@@ -91,6 +91,10 @@ final class BankingEnvironment {
         .withEnv("PARTICIPANTS_FRAUD_BASEURL", "http://fraud:8282")
         .withEnv("PARTICIPANTS_FASTGATEWAY_BASEURL", "http://fast-gateway:8382")
         .withEnv("PARTICIPANTS_NOTIFICATION_BASEURL", "http://notification:8482");
+    notification
+        .application
+        .dependsOn(kafka.container)
+        .withEnv("SPRING_KAFKA_BOOTSTRAP_SERVERS", "kafka:9092");
     Startables.deepStart(
             List.of(
                 account.application,
@@ -284,7 +288,7 @@ final class BankingEnvironment {
       }
     }
 
-    private void execute(String sql) {
+    void execute(String sql) {
       try (var connection = database.createConnection("");
           var statement = connection.createStatement()) {
         statement.executeUpdate(sql);
