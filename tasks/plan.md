@@ -47,9 +47,9 @@ flowchart LR
     62 --> 49
 ```
 
-#1-#18, #32, #33 ve #58 tamamlandı. #19 bekletiliyor (`blocked`); yarım işi `feat/19-uctan-uca-hatalar` dalındadır.
+#1-#18, #32, #33, #58 ve #59 tamamlandı. #19 bekletiliyor (`blocked`); yarım işi `feat/19-uctan-uca-hatalar` dalındadır.
 
-**Sıradaki görev: #59.** Öncelik sırası: Aşama 7 (`oncelikli` etiketi, #59'dan #64'e), sonra Aşama 6. #20, #19'u; #52 ve #53 de ikisini bekler.
+**Sıradaki görev: #60.** Öncelik sırası: Aşama 7 (`oncelikli` etiketi, #60'tan #64'e), sonra Aşama 6. #20, #19'u; #52 ve #53 de ikisini bekler.
 
 **Paralel yapılabilir:** #11 bitince #12 ile #32; #16 bitince #17, #18 ve #33. #13-#16 aynı workflow kodunu değiştirdiği için sıralıdır. Aşama 7 sıralıdır; her görev bir öncekinin kanıtına dayanır. #43 ve #44 ondan bağımsızdır, istenirse yanında yapılabilir. #44 bitince #45 ve #48, #61 de bitince #47 paraleldir.
 
@@ -176,7 +176,7 @@ Denenmemiş tasarım kararları:
 | Uçtan uca ortamın ağırlığı (11 konteyner) | Orta | Senaryoların çoğu WireMock ile sınanır; gerçek ortamda yalnızca kritik olanlar çalışır. |
 | Aynı hesaba yüklenen isteklerin `account`'un bağlantı havuzunu doldurması: işlemler reddedilmek yerine `FAILED` olur | Orta | #43 erken ölçer, #52 gerçek yükle doğrular. Düşerse havuz ya da deneme sayısı ayrıca kararlaştırılır. |
 | Ortak kuralları iki workflow'a paylaştırırken süren havalelerin bozulması | Yüksek | #33, #49'den önce biter; kayıtlı geçmişler yeniden oynatılır. |
-| Debezium 3.7.1'in PostgreSQL 18 ile çalışmaması; belge 18'i açıkça anmıyor | Yüksek | #59 ikinci sıradadır ve bunu gerçek ortamda kanıtlar; #58 tek başına zararsızdır. |
+| Debezium'un PostgreSQL 18 ile çalışmaması; belge 18'i açıkça anmıyor | Giderildi | 3.8.0 ile #59'da gerçek ortamda kanıtlandı. |
 | Güncelleme sırasında süren havalenin bildirimsiz kalması | Yüksek | #62 sürümü sonucun yazılmasından önce ayırır; eski yol `outbox`'a yazar (18.3.6, AC-60). |
 | Debezium kapalıyken biriken WAL'ın `transfer-db` diskini doldurması | Yüksek | `max_slot_wal_keep_size=1GB` (#59). |
 | Aynı dosyalarda çakışma: #59 `compose.yaml`'ı, #59 ve #63 #19'un dalındaki e2e ortamını değiştirir | Düşük | Commit edilmemiş yerel `compose.yaml` değişikliği korunur; #19'a dönülünce dal güncellenir. |

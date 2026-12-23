@@ -1,7 +1,12 @@
 package com.bank.e2e;
 
+import static org.awaitility.Awaitility.await;
+
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.math.BigInteger;
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -13,6 +18,8 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
@@ -23,14 +30,15 @@ import org.testcontainers.utility.MountableFile;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Beş gerçek servis, beş veritabanı ve Temporal; hepsi ayrı konteynerde ve rastgele portlarda.
- * Testler tek ortamı paylaşır, her test kendi hesabını açar.
+ * Beş gerçek servis, beş veritabanı, Temporal, Kafka ve Debezium; hepsi ayrı konteynerde ve
+ * rastgele portlarda. Testler tek ortamı paylaşır, her test kendi hesabını açar.
  */
 final class BankingEnvironment {
 
-  private static final BankingEnvironment SHARED = new BankingEnvironment();
   private static final HttpClient HTTP = HttpClient.newHttpClient();
   private static final AtomicInteger ACCOUNT_NUMBERS = new AtomicInteger(5000);
+  // Ortam açılırken yukarıdaki alanları kullanır; en sonda durmalıdır.
+  private static final BankingEnvironment SHARED = new BankingEnvironment();
 
   private final Network network = Network.newNetwork();
   private final GenericContainer<?> temporal =
@@ -40,13 +48,41 @@ final class BankingEnvironment {
           .withCommand("server", "start-dev", "--ip", "0.0.0.0", "--headless")
           .waitingFor(Wait.forSuccessfulCommand("temporal operator cluster health"));
 
+  final Kafka kafka = new Kafka();
+  private final GenericContainer<?> debezium =
+      new GenericContainer<>("quay.io/debezium/connect:3.8.0.Final")
+          .withNetwork(network)
+          .withEnv("BOOTSTRAP_SERVERS", "kafka:9092")
+          .withEnv("GROUP_ID", "debezium")
+          .withEnv("CONFIG_STORAGE_TOPIC", "debezium-configs")
+          .withEnv("OFFSET_STORAGE_TOPIC", "debezium-offsets")
+          .withEnv("STATUS_STORAGE_TOPIC", "debezium-status")
+          .withEnv("CONNECT_PLUGIN_DISCOVERY", "SERVICE_LOAD")
+          .withCopyFileToContainer(
+              MountableFile.forHostPath("../debezium/transfer-outbox.json"), "/connector.json")
+          .dependsOn(kafka.container)
+          .waitingFor(
+              Wait.forSuccessfulCommand("curl -sf localhost:8083/connectors")
+                  .withStartupTimeout(Duration.ofMinutes(3)));
+
   final Service account = new Service("account", 8182);
   final Service fraud = new Service("fraud", 8282);
   final Service fastGateway = new Service("fast-gateway", 8382);
   final Service notification = new Service("notification", 8482);
   final Service transfer = new Service("transfer", 8082);
 
+  /** Connector kurulmadan önce tamamlanmış havale (AC-59). */
+  final String transferBeforeConnector;
+
   private BankingEnvironment() {
+    transfer.database.setCommand(
+        "postgres",
+        "-c",
+        "fsync=off",
+        "-c",
+        "wal_level=logical",
+        "-c",
+        "max_slot_wal_keep_size=1GB");
     transfer
         .application
         .dependsOn(temporal)
@@ -61,8 +97,11 @@ final class BankingEnvironment {
                 fraud.application,
                 fastGateway.application,
                 notification.application,
-                transfer.application))
+                transfer.application,
+                debezium))
         .join();
+    transferBeforeConnector = completeTransfer();
+    installConnector();
   }
 
   static BankingEnvironment shared() {
@@ -79,10 +118,107 @@ final class BankingEnvironment {
     return iban;
   }
 
+  private String completeTransfer() {
+    var id =
+        transfer
+            .createTransfer(
+                UUID.randomUUID().toString(),
+                openAccount("1000.00"),
+                "TR540006400000000000002001",
+                "100.00")
+            .json("/transferId");
+    // Ortam sınıf yüklenirken açılır; başka bir iş parçacığı yüklemenin bitmesini beklerdi.
+    await()
+        .pollInSameThread()
+        .atMost(Duration.ofSeconds(15))
+        .until(() -> transfer.get("/transfers/" + id).json("/status").equals("COMPLETED"));
+    return id;
+  }
+
+  private void installConnector() {
+    run(
+        debezium,
+        "curl -sS --fail-with-body -X PUT -H 'Content-Type: application/json'"
+            + " --data-binary @/connector.json"
+            + " localhost:8083/connectors/transfer-outbox/config");
+  }
+
+  private static String run(GenericContainer<?> container, String command) {
+    try {
+      var result = container.execInContainer("sh", "-c", command);
+      if (result.getExitCode() != 0) {
+        throw new AssertionError(command + "\n" + result.getStdout() + result.getStderr());
+      }
+      return result.getStdout();
+    } catch (IOException e) {
+      throw new AssertionError(e);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new AssertionError(e);
+    }
+  }
+
   /** Türkiye IBAN'ının kontrol basamakları: "TR00" sona, harfler sayıya (T=29, R=27) çevrilir. */
   private static String iban(String accountPart) {
     var remainder = new BigInteger(accountPart + "292700").mod(BigInteger.valueOf(97)).intValue();
     return "TR%02d%s".formatted(98 - remainder, accountPart);
+  }
+
+  /** Komutlar konteynerin içinde çalışır; broker'ın bu makineye port açması gerekmez. */
+  final class Kafka {
+
+    private static final String BIN = "/opt/kafka/bin/";
+
+    private final GenericContainer<?> container =
+        new GenericContainer<>("apache/kafka:4.4.0")
+            .withNetwork(network)
+            .withNetworkAliases("kafka")
+            .withEnv(
+                Map.ofEntries(
+                    Map.entry("KAFKA_NODE_ID", "1"),
+                    Map.entry("KAFKA_PROCESS_ROLES", "broker,controller"),
+                    Map.entry("KAFKA_CONTROLLER_QUORUM_VOTERS", "1@localhost:9093"),
+                    Map.entry("KAFKA_LISTENERS", "PLAINTEXT://:9092,CONTROLLER://:9093"),
+                    Map.entry("KAFKA_ADVERTISED_LISTENERS", "PLAINTEXT://kafka:9092"),
+                    Map.entry("KAFKA_CONTROLLER_LISTENER_NAMES", "CONTROLLER"),
+                    Map.entry(
+                        "KAFKA_LISTENER_SECURITY_PROTOCOL_MAP",
+                        "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT"),
+                    Map.entry("KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR", "1"),
+                    Map.entry("KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR", "1"),
+                    Map.entry("KAFKA_TRANSACTION_STATE_LOG_MIN_ISR", "1"),
+                    Map.entry("KAFKA_AUTO_CREATE_TOPICS_ENABLE", "false")))
+            .waitingFor(
+                Wait.forSuccessfulCommand(
+                    BIN + "kafka-topics.sh --bootstrap-server localhost:9092 --list"));
+
+    /** Topic'teki bütün olaylar; son olaydan sonra 5 sn yenisi gelmeyince döner. */
+    List<Event> events(String topic) {
+      var output =
+          run(
+              container,
+              BIN
+                  + "kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic "
+                  + topic
+                  + " --from-beginning --timeout-ms 5000"
+                  + " --formatter-property print.headers=true"
+                  + " --formatter-property print.key=true 2>/dev/null");
+      return output.lines().map(Event::parse).toList();
+    }
+
+    String describe(String topic) {
+      return run(
+          container,
+          BIN + "kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic " + topic);
+    }
+  }
+
+  record Event(List<String> headers, String key, String value) {
+
+    private static Event parse(String line) {
+      var parts = line.split("\t", 3);
+      return new Event(List.of(parts[0].split(",")), parts[1], parts[2]);
+    }
   }
 
   /** Bir servis ve yalnızca onun kullandığı veritabanı. */
@@ -114,6 +250,8 @@ final class BankingEnvironment {
               .dependsOn(database)
               .waitingFor(
                   Wait.forHttp("/actuator/health").withStartupTimeout(Duration.ofSeconds(90)));
+      publishOnFreePort(database, PostgreSQLContainer.POSTGRESQL_PORT);
+      publishOnFreePort(application, port);
     }
 
     Response get(String path) {
@@ -158,6 +296,18 @@ final class BankingEnvironment {
     private URI uri(String path) {
       return URI.create(
           "http://%s:%d%s".formatted(application.getHost(), application.getMappedPort(port), path));
+    }
+  }
+
+  /**
+   * Docker'ın rastgele seçtiği port, bu makinede yalnızca 127.0.0.1'i dinleyen başka bir programda
+   * olabilir; o zaman testler konteyner yerine o programa bağlanır. Port bu yüzden burada seçilir.
+   */
+  private static void publishOnFreePort(GenericContainer<?> container, int port) {
+    try (var free = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+      container.setPortBindings(List.of("127.0.0.1:%d:%d".formatted(free.getLocalPort(), port)));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
   }
 

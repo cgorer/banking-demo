@@ -1,0 +1,19 @@
+# Yerel Kafka arayüzü. Kullanıcılar kafka-ui'nin örnek ayarındandır ve yalnızca yerel ortam içindir:
+# admin/admin her şeyi yapar, viewer/viewer yalnızca bakar.
+server:
+  addr: ":8080"
+  secureCookies: false # yerelde HTTPS yok
+
+auth:
+  users:
+    - username: admin
+      passwordHash: "$2a$10$9zF4kuqZHQtxLmfkh3/dmeNM9iEnuVsQ//h2or.eJcCcw6cKlVRzi"
+      role: admin
+    - username: viewer
+      passwordHash: "$2a$10$ts/2.yiJuBUBd/ZXLbfYLuxQaRsmj6Gxa1uCsB5xPLgtra.pgOZyG"
+      role: viewer
+
+clusters:
+  - id: banking
+    name: Banking
+    bootstrap: ["kafka:9092"]
