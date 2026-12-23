@@ -7,9 +7,10 @@ import static com.bank.transfer.workflow.FakeParticipants.PAYMENT;
 import static com.bank.transfer.workflow.FakeParticipants.RELEASE;
 import static com.bank.transfer.workflow.FakeParticipants.fails;
 import static com.bank.transfer.workflow.FakeParticipants.losesTheAnswer;
-import static com.bank.transfer.workflow.FakeParticipants.problem;
+import static com.bank.transfer.workflow.FakeParticipants.rejects;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.bank.fastgateway.v1.PaymentRejection;
 import com.bank.transfer.domain.FailureCode;
 import io.grpc.Status;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
@@ -53,7 +54,7 @@ class AfterPivotIT extends WorkflowScenario {
 
   @Test
   void ac23_customerSeesTheRejectionOnlyAfterTheDelayedRelease() {
-    PARTICIPANTS.answer(PAYMENT, problem(422, "FAST_REJECTED"));
+    PARTICIPANTS.answer(PAYMENT, rejects(PaymentRejection.FAST_REJECTED));
     PARTICIPANTS.answerFirst(RELEASE, fails(Status.Code.UNAVAILABLE, "TEMPORARILY_UNAVAILABLE"));
     var statusDuringRelease = statusDuring(RELEASE);
 

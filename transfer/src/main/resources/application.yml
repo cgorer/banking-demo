@@ -19,6 +19,8 @@ spring:
           target: dns:///localhost:9182
         fraud:
           target: dns:///localhost:9282
+        fast-gateway:
+          target: dns:///localhost:9382
   temporal:
     connection:
       target: localhost:7233
@@ -28,7 +30,7 @@ spring:
       workflow-packages: com.bank.transfer.workflow
       register-activity-beans: true
 
-# Uzak çağrıların süreleri ve REST adresleri (SPEC 4.4). gRPC adresleri spring.grpc altındadır.
+# Uzak çağrıların süreleri (SPEC 4.4). Adresler spring.grpc altındadır.
 participants:
   connect-timeout: 1s
   account:
@@ -36,7 +38,6 @@ participants:
   fraud:
     response-timeout: 2s
   fast-gateway:
-    base-url: http://localhost:8382
     response-timeout: 5s
 
 management:

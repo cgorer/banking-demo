@@ -3,7 +3,6 @@ package com.bank.transfer.client;
 import com.bank.transfer.client.ParticipantProperties.Endpoint;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
 import io.grpc.netty.shaded.io.netty.channel.ChannelOption;
-import java.net.http.HttpClient;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -14,24 +13,6 @@ import org.springframework.grpc.client.GrpcChannelFactory;
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(ParticipantProperties.class)
 class ParticipantConfig {
-
-  /**
-   * JDK istemcisi kopan bağlantıda GET'i kendiliğinden bir kez daha gönderir; tekrar kararı saga'ya
-   * aittir (SPEC 4.4). JDK bu değeri JVM'deki ilk HTTP isteğinde okur ve bir daha bakmaz, bu yüzden
-   * istemci kurulmadan önce ayarlanır.
-   */
-  static {
-    System.setProperty("jdk.httpclient.redirects.retrylimit", "1");
-  }
-
-  @Bean
-  HttpClient participantHttpClient(ParticipantProperties properties) {
-    return HttpClient.newBuilder()
-        .version(HttpClient.Version.HTTP_1_1)
-        .followRedirects(HttpClient.Redirect.NEVER)
-        .connectTimeout(properties.connectTimeout())
-        .build();
-  }
 
   /** Katılımcılara açılan bütün gRPC kanallarının ayarı (SPEC 19.3.4). */
   @Bean
@@ -64,8 +45,10 @@ class ParticipantConfig {
   }
 
   @Bean
-  FastGatewayClient fastGatewayClient(HttpClient http, ParticipantProperties properties) {
-    return new FastGatewayClient(new ParticipantHttp(http, properties.fastGateway()));
+  FastGatewayClient fastGatewayClient(
+      GrpcChannelFactory channels, ParticipantProperties properties) {
+    return new FastGatewayClient(
+        grpc(channels, "fast-gateway", "bank.fastgateway", properties, properties.fastGateway()));
   }
 
   /** Kanalın adresi {@code spring.grpc.client.channel.<ad>.target}'dır; kanalı Spring kapatır. */

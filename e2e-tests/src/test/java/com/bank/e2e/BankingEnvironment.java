@@ -96,7 +96,7 @@ final class BankingEnvironment {
         .withEnv("SPRING_TEMPORAL_CONNECTION_TARGET", "temporal:7233")
         .withEnv("SPRING_GRPC_CLIENT_CHANNEL_ACCOUNT_TARGET", "dns:///account:9182")
         .withEnv("SPRING_GRPC_CLIENT_CHANNEL_FRAUD_TARGET", "dns:///fraud:9282")
-        .withEnv("PARTICIPANTS_FASTGATEWAY_BASEURL", "http://fast-gateway:8382");
+        .withEnv("SPRING_GRPC_CLIENT_CHANNEL_FASTGATEWAY_TARGET", "dns:///fast-gateway:9382");
     notification
         .application
         .dependsOn(kafka.container)

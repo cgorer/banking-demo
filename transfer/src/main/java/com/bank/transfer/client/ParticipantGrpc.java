@@ -40,6 +40,20 @@ class ParticipantGrpc {
       MethodDescriptor<Q, R> method,
       Q request,
       Function<R, CallOutcome> onAnswer) {
+    return call(
+        transferId,
+        method,
+        request,
+        onAnswer,
+        failure -> GrpcOutcomeClassifier.classify(failure, errorDomain));
+  }
+
+  <Q, R, T> T call(
+      UUID transferId,
+      MethodDescriptor<Q, R> method,
+      Q request,
+      Function<R, T> onAnswer,
+      Function<RuntimeException, T> onFailure) {
     var expiry = Deadline.after(deadline.toMillis(), TimeUnit.MILLISECONDS);
     reconnectIfBroken();
     var options =
@@ -50,7 +64,7 @@ class ParticipantGrpc {
     try {
       answer = ClientCalls.blockingUnaryCall(channel, method, options, request);
     } catch (RuntimeException e) {
-      return GrpcOutcomeClassifier.classify(e, errorDomain);
+      return onFailure.apply(e);
     }
     return onAnswer.apply(answer);
   }

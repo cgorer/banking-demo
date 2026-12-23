@@ -1,51 +1,63 @@
 package com.bank.transfer.client;
 
+import com.bank.fastgateway.v1.GetPaymentRequest;
+import com.bank.fastgateway.v1.GetPaymentResponse;
+import com.bank.fastgateway.v1.PaymentServiceGrpc;
+import com.bank.fastgateway.v1.SendPaymentRequest;
+import com.bank.transfer.client.CallOutcome.Rejected;
+import com.bank.transfer.client.CallOutcome.Success;
 import com.bank.transfer.domain.TransferOrder;
 import java.util.UUID;
 
 public class FastGatewayClient {
 
-  private static final String PAYMENT = "/payments/{transferId}";
+  private final ParticipantGrpc grpc;
 
-  private final ParticipantHttp http;
-
-  FastGatewayClient(ParticipantHttp http) {
-    this.http = http;
+  FastGatewayClient(ParticipantGrpc grpc) {
+    this.grpc = grpc;
   }
 
   public CallOutcome send(UUID transferId, TransferOrder order) {
-    return http.put(
-        PAYMENT,
+    var request =
+        SendPaymentRequest.newBuilder()
+            .setTransferId(transferId.toString())
+            .setSenderIban(order.senderIban().value())
+            .setReceiverIban(order.receiverIban().value())
+            .setAmount(order.amount().toString())
+            .build();
+    return grpc.call(
         transferId,
-        new PaymentRequest(
-            order.senderIban().value(), order.receiverIban().value(), order.amount().toString()),
-        answer -> answer.text("status").equals("ACCEPTED"));
+        PaymentServiceGrpc.getSendPaymentMethod(),
+        request,
+        answer ->
+            switch (answer.getResultCase()) {
+              case ACCEPTED -> new Success();
+              case REJECTION -> GrpcOutcomeClassifier.classifyRejection(answer.getRejection());
+              case RESULT_NOT_SET -> GrpcOutcomeClassifier.noResult();
+            });
   }
 
   /** Sonucu belirsiz bir gönderimden sonra karşı bankanın kararını sorar. */
   public PaymentLookup query(UUID transferId) {
-    return http.get(
-        PAYMENT,
+    return grpc.call(
         transferId,
-        answer -> lookup(transferId, answer),
+        PaymentServiceGrpc.getGetPaymentMethod(),
+        GetPaymentRequest.newBuilder().setTransferId(transferId.toString()).build(),
+        FastGatewayClient::lookup,
+        // Hata, ayrıntılı bile olsa, saklanmış bir karar değildir.
         failure -> new PaymentLookup.NoAnswer(failure.toString()));
   }
 
-  private static PaymentLookup lookup(UUID transferId, HttpAnswer answer) {
-    if (answer.status() == 404 && answer.problemCode().equals("PAYMENT_NOT_FOUND")) {
-      return new PaymentLookup.NotFound();
-    }
-    if (answer.isSuccessful() && answer.text("transferId").equals(transferId.toString())) {
-      var rejectionCode = answer.text("rejectionCode");
-      if (answer.text("status").equals("ACCEPTED")) {
-        return new PaymentLookup.Accepted();
-      }
-      if (answer.text("status").equals("REJECTED") && !rejectionCode.isBlank()) {
-        return new PaymentLookup.Rejected(rejectionCode);
-      }
-    }
-    return new PaymentLookup.NoAnswer("HTTP " + answer.status());
+  private static PaymentLookup lookup(GetPaymentResponse answer) {
+    return switch (answer.getResultCase()) {
+      case ACCEPTED -> new PaymentLookup.Accepted();
+      case REJECTION ->
+          GrpcOutcomeClassifier.classifyRejection(answer.getRejection())
+                  instanceof Rejected(var status, var code)
+              ? new PaymentLookup.Rejected(code)
+              : new PaymentLookup.NoAnswer("Tanınmayan ret: " + answer.getRejection());
+      case NOT_FOUND -> new PaymentLookup.NotFound();
+      case RESULT_NOT_SET -> new PaymentLookup.NoAnswer("Cevap sonuç taşımıyor");
+    };
   }
-
-  private record PaymentRequest(String senderIban, String receiverIban, String amount) {}
 }

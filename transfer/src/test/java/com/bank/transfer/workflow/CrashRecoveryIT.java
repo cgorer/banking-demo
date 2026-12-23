@@ -6,11 +6,12 @@ import static com.bank.transfer.workflow.FakeParticipants.HOLD;
 import static com.bank.transfer.workflow.FakeParticipants.PAYMENT;
 import static com.bank.transfer.workflow.FakeParticipants.QUERY;
 import static com.bank.transfer.workflow.FakeParticipants.RELEASE;
-import static com.bank.transfer.workflow.FakeParticipants.problem;
-import static com.bank.transfer.workflow.FakeParticipants.success;
+import static com.bank.transfer.workflow.FakeParticipants.STORED_ACCEPTANCE;
+import static com.bank.transfer.workflow.FakeParticipants.rejects;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.bank.fastgateway.v1.PaymentRejection;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
@@ -62,10 +63,6 @@ class CrashRecoveryIT {
       this.interruptedCall = interruptedCall;
       this.calls = List.of(calls);
     }
-
-    private String only(String operation) {
-      return operation.replace("{transferId}", id.toString());
-    }
   }
 
   @BeforeAll
@@ -77,10 +74,9 @@ class CrashRecoveryIT {
         "--participants.fraud.response-timeout=30s",
         "--participants.fast-gateway.response-timeout=30s");
     PARTICIPANTS.reset();
-    PARTICIPANTS.answer(
-        InterruptedTransfer.AC33_ACCEPTED_PAYMENT.only(QUERY), success("status", "ACCEPTED"));
-    PARTICIPANTS.answer(
-        InterruptedTransfer.AC35_RELEASE.only(PAYMENT), problem(422, "FAST_REJECTED"));
+    PARTICIPANTS.answerFor(InterruptedTransfer.AC33_ACCEPTED_PAYMENT.id, QUERY, STORED_ACCEPTANCE);
+    PARTICIPANTS.answerFor(
+        InterruptedTransfer.AC35_RELEASE.id, PAYMENT, rejects(PaymentRejection.FAST_REJECTED));
     PARTICIPANTS.onCall(CrashRecoveryIT::holdTheAnswerUntilTheCrash);
 
     var application = TRANSFER.start("crash-recovery-before-crash");

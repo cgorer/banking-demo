@@ -69,7 +69,6 @@ class FraudClientIT {
     registry.add("spring.grpc.client.channel.fraud.target", SERVER::target);
     registry.add("participants.connect-timeout", () -> "1s");
     for (var name : List.of("account", "fraud", "fast-gateway")) {
-      registry.add("participants." + name + ".base-url", () -> "http://localhost:1");
       registry.add("participants." + name + ".response-timeout", () -> "2s");
     }
   }
