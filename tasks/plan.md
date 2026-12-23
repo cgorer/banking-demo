@@ -43,7 +43,7 @@ flowchart LR
     20 --> 53
 ```
 
-#1-#17 ve #32 tamamlandı.
+#1-#18, #32 ve #33 tamamlandı.
 
 **Paralel yapılabilir:** #11 bitince #12 ile #32; #16 bitince #17, #18 ve #33. #13-#16 aynı workflow kodunu değiştirdiği için sıralıdır. Aşama 6'da #43 ve #44 hemen başlayabilir; #44 bitince #45, #47 ve #48 paraleldir.
 
