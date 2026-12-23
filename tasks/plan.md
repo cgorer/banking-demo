@@ -1,6 +1,6 @@
 # Uygulama Planı: FAST Havale Sistemi — V1
 
-Kaynak spec: `SPEC.md` ve onu değiştiren `SPEC-temporal.md` (metinde "T"; çelişirlerse o geçerlidir)
+Kaynak spec: `SPEC.md` ve onu değiştiren `SPEC-temporal.md` (metinde "T"; çelişirlerse o geçerlidir). Aşama 6: `SPEC-hisse.md`
 
 Görevler GitHub Issues'da izlenir: [huseyinbabal/banking-demo](https://github.com/huseyinbabal/banking-demo/issues). Durum, kabul kriterleri ve doğrulama adımları oradadır; bu dosya yalnızca sırayı, teknik kararları ve riskleri tutar. `tasks/todo.md` yoktur.
 
@@ -25,11 +25,27 @@ flowchart LR
     32 --> 18
     16 --> 33 --> 20
     19 --> 20
+    44 --> 45
+    45 --> 46
+    44 --> 47
+    44 --> 48
+    48 --> 49
+    33 --> 49
+    49 --> 50
+    46 --> 51
+    47 --> 51
+    50 --> 51
+    18 --> 51
+    51 --> 52
+    43 --> 52
+    19 --> 52
+    52 --> 53
+    20 --> 53
 ```
 
-#1-#10 tamamlandı.
+#1-#17 ve #32 tamamlandı.
 
-**Paralel yapılabilir:** #11 bitince #12 ile #32; #16 bitince #17, #18 ve #33. #13-#16 aynı workflow kodunu değiştirdiği için sıralıdır.
+**Paralel yapılabilir:** #11 bitince #12 ile #32; #16 bitince #17, #18 ve #33. #13-#16 aynı workflow kodunu değiştirdiği için sıralıdır. Aşama 6'da #43 ve #44 hemen başlayabilir; #44 bitince #45, #47 ve #48 paraleldir.
 
 ## Görevler
 
@@ -80,6 +96,22 @@ Kontrol noktası: AC-03..AC-24 ve AC-42 yeşil; SPEC 4.2 karar tablosu ile workf
 
 Kontrol noktası: 43 başarı kriterinin her biri en az bir testle eşleşir; `./mvnw clean verify` temiz geçer; son inceleme.
 
+### [Aşama 6: Hisse alımı](https://github.com/huseyinbabal/banking-demo/milestone/6)
+
+- [#43](https://github.com/huseyinbabal/banking-demo/issues/43) Account: üç örnekle eş zamanlı bloke
+- [#44](https://github.com/huseyinbabal/banking-demo/issues/44) Hisse alımı sözleşmeleri
+- [#45](https://github.com/huseyinbabal/banking-demo/issues/45) Stock servisi: emir ve sorgulama (önce: #44)
+- [#46](https://github.com/huseyinbabal/banking-demo/issues/46) Stock servisi: cevap vermeyen modlar (önce: #45)
+- [#47](https://github.com/huseyinbabal/banking-demo/issues/47) Notification: hisse emri sonucu (önce: #44)
+- [#48](https://github.com/huseyinbabal/banking-demo/issues/48) Transfer: hisse emri başlatma ve sorgulama (önce: #44)
+- [#49](https://github.com/huseyinbabal/banking-demo/issues/49) Transfer: hisse alımı mutlu yol (önce: #48, #33)
+- [#50](https://github.com/huseyinbabal/banking-demo/issues/50) Transfer: hisse alımında hatalar (önce: #49)
+- [#51](https://github.com/huseyinbabal/banking-demo/issues/51) Compose: üçer örnek ve uçtan uca hisse alımı (önce: #46, #47, #50, #18)
+- [#52](https://github.com/huseyinbabal/banking-demo/issues/52) Uçtan uca: FAST ve hisse aynı bakiyeyi paylaşır (önce: #51, #43, #19)
+- [#53](https://github.com/huseyinbabal/banking-demo/issues/53) Hisse spec'ini ana spec'e işleme (önce: #52, #20)
+
+Kontrol noktası: AC-44..AC-51 yeşil; üç orchestrator ve üç account ile aynı anda gelen 200 istekte bakiye aşılmaz.
+
 ## Teknik kararlar
 
 Geçici bir projede Java 25 ve Spring Boot 4.1.2 ile denendi (2026-12-22):
@@ -99,6 +131,8 @@ Denenmemiş tasarım kararları:
 - FAST gönderimi her zaman tek denemelik activity'dir. Belirsiz sonuç ayrı bir activity'ye geçer ve geri dönmez (T 3.4).
 - Hata yolları gelene kadar (#13-#16) başarılı olmayan her adım havaleyi incelemeye alır; release yapılmaz.
 - `e2e-tests`, `compose.yaml`'ı değil Testcontainers'ı kullanır; geliştiricinin açık ortamıyla port çakışmaz.
+- Aynı bakiyeyi paylaşan işlemler `account`'taki satır kilidiyle sıraya girer; Redis yoktur (`SPEC-hisse.md` 3).
+- Uçtan uca testte her orchestrator örneği farklı bir `account` örneğine yönlendirilir. Tek ada bağlanan istemci açık bağlantıyı yeniden kullanır ve hep aynı örneğe gidebilir.
 
 ## Riskler
 
@@ -112,6 +146,8 @@ Denenmemiş tasarım kararları:
 | Tekrar beklemeleri nedeniyle testlerin yavaşlaması | Orta | `TestWorkflowEnvironment` beklemeleri atlar; gerçek süreler sınanır. |
 | Eş zamanlılık ve çökme testlerinin kararsız olması | Orta | Sabit bekleme yok; uygulama belirli çağrılarda durdurulur, sonuç Awaitility ile beklenir. |
 | Uçtan uca ortamın ağırlığı (11 konteyner) | Orta | Senaryoların çoğu WireMock ile sınanır; gerçek ortamda yalnızca kritik olanlar çalışır. |
+| Aynı hesaba yüklenen isteklerin `account`'un bağlantı havuzunu doldurması: işlemler reddedilmek yerine `FAILED` olur | Orta | #43 erken ölçer, #52 gerçek yükle doğrular. Düşerse havuz ya da deneme sayısı ayrıca kararlaştırılır. |
+| Ortak kuralları iki workflow'a paylaştırırken süren havalelerin bozulması | Yüksek | #33, #49'den önce biter; kayıtlı geçmişler yeniden oynatılır. |
 
 ## Açık sorular
 
