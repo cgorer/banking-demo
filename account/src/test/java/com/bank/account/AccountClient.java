@@ -6,7 +6,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
-import java.util.UUID;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Servisi HTTP üzerinden çağırır ve her cevabı sözleşmeyle doğrular (AC-38). */
@@ -21,41 +20,21 @@ class AccountClient {
     this.port = port;
   }
 
-  Response placeHold(UUID transferId, String iban, String amount) {
-    return sendHold(
-        transferId.toString(), "{\"iban\":\"%s\",\"amount\":\"%s\"}".formatted(iban, amount));
-  }
-
-  Response sendHold(String transferId, String body) {
-    var request =
-        HttpRequest.newBuilder(uri("/holds/" + transferId))
-            .header("Content-Type", "application/json")
-            .PUT(BodyPublishers.ofString(body))
-            .build();
-    return exchange(request, "/holds/{transferId}");
-  }
-
-  Response capture(UUID transferId) {
-    return settle(transferId.toString(), "capture");
-  }
-
-  Response release(UUID transferId) {
-    return settle(transferId.toString(), "release");
-  }
-
-  /**
-   * @param action {@code capture} ya da {@code release}
-   */
-  Response settle(String transferId, String action) {
-    var request =
-        HttpRequest.newBuilder(uri("/holds/%s/%s".formatted(transferId, action)))
-            .POST(BodyPublishers.noBody())
-            .build();
-    return exchange(request, "/holds/{transferId}/" + action);
-  }
-
   Response getAccount(String iban) {
     return exchange(HttpRequest.newBuilder(uri("/accounts/" + iban)).build(), "/accounts/{iban}");
+  }
+
+  /** Sözleşmede olmayan bir adresin durum kodu. */
+  int statusOf(String method, String path) {
+    var request = HttpRequest.newBuilder(uri(path)).method(method, BodyPublishers.noBody()).build();
+    try {
+      return HTTP.send(request, BodyHandlers.discarding()).statusCode();
+    } catch (IOException e) {
+      throw new AssertionError(e);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new AssertionError(e);
+    }
   }
 
   /** {@code Accept} göndermez; cevap Actuator'ın kendi medya tipiyle gelir. */

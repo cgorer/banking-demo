@@ -3,6 +3,8 @@ package com.bank.account;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -42,5 +44,16 @@ class AccountIT {
 
     assertThat(response.status()).isEqualTo(400);
     assertThat(response.json("/code")).isEqualTo("INVALID_REQUEST");
+  }
+
+  /** Bu işler yalnızca gRPC'den yapılır (SPEC 19.3.6). */
+  @ParameterizedTest
+  @CsvSource({
+    "PUT, /holds/7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34",
+    "POST, /holds/7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34/capture",
+    "POST, /holds/7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34/release"
+  })
+  void ac61_movedOperationsAreGoneFromRest(String method, String path) {
+    assertThat(new AccountClient(port).statusOf(method, path)).isEqualTo(404);
   }
 }

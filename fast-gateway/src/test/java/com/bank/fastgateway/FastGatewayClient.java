@@ -1,22 +1,15 @@
 package com.bank.fastgateway;
 
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
-import java.net.http.HttpTimeoutException;
-import java.time.Duration;
-import java.util.UUID;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Servisi HTTP üzerinden çağırır ve her cevabı sözleşmeyle doğrular (AC-38). */
 class FastGatewayClient {
-
-  static final String SENDER = "TR060006200000000000001001";
 
   private static final OpenApiContract CONTRACT = OpenApiContract.load("fast-gateway");
   private static final HttpClient HTTP = HttpClient.newHttpClient();
@@ -25,43 +18,6 @@ class FastGatewayClient {
 
   FastGatewayClient(int port) {
     this.port = port;
-  }
-
-  Response pay(UUID transferId, String receiverIban, String amount) {
-    return pay(transferId.toString(), body(receiverIban, amount));
-  }
-
-  private static String body(String receiverIban, String amount) {
-    return "{\"senderIban\":\"%s\",\"receiverIban\":\"%s\",\"amount\":\"%s\"}"
-        .formatted(SENDER, receiverIban, amount);
-  }
-
-  /** Orchestrator gibi, {@code patience} dolunca vazgeçer; o ana dek cevap gelirse test düşer. */
-  void payWithoutAnswer(UUID transferId, String receiverIban, Duration patience) {
-    var request = paymentRequest(transferId, receiverIban).timeout(patience).build();
-    assertThatThrownBy(() -> HTTP.send(request, BodyHandlers.ofString()))
-        .isInstanceOf(HttpTimeoutException.class);
-  }
-
-  /** Sözleşme doğrulaması yapmaz: cevap vermeyen modun sonu sözleşmede yoktur. */
-  Response payAndWaitForever(UUID transferId, String receiverIban) throws Exception {
-    var response =
-        HTTP.send(paymentRequest(transferId, receiverIban).build(), BodyHandlers.ofString());
-    return new Response(response.statusCode(), response.body());
-  }
-
-  private HttpRequest.Builder paymentRequest(UUID transferId, String receiverIban) {
-    return HttpRequest.newBuilder(uri("/payments/" + transferId))
-        .header("Content-Type", "application/json")
-        .PUT(BodyPublishers.ofString(body(receiverIban, "100.00")));
-  }
-
-  Response pay(String transferId, String body) {
-    return exchange(put("/payments/" + transferId, body), "/payments/{transferId}");
-  }
-
-  Response find(String transferId) {
-    return exchange(get("/payments/" + transferId), "/payments/{transferId}");
   }
 
   Response setMode(String receiverIban, String mode) {
@@ -75,6 +31,19 @@ class FastGatewayClient {
 
   Response setMode(String receiverIban, String mode, int times) {
     return setBehavior(receiverIban, "{\"mode\":\"%s\",\"times\":%d}".formatted(mode, times));
+  }
+
+  /** Sözleşmede olmayan bir adresin durum kodu. */
+  int statusOf(String method, String path) {
+    var request = HttpRequest.newBuilder(uri(path)).method(method, BodyPublishers.noBody()).build();
+    try {
+      return HTTP.send(request, BodyHandlers.discarding()).statusCode();
+    } catch (IOException e) {
+      throw new AssertionError(e);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new AssertionError(e);
+    }
   }
 
   /** {@code Accept} göndermez; cevap Actuator'ın kendi medya tipiyle gelir. */

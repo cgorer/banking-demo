@@ -31,25 +31,16 @@ class DatabaseDownIT {
 
   @Test
   void answersTemporarilyUnavailableBeforeTheCallerTimesOut() throws Exception {
-    var fraud = new FraudCheckClient(port);
-    assertThat(fraud.check(UUID.randomUUID(), RECEIVER, "100.00").status()).isEqualTo(200);
+    var fraud = new FraudHttpClient(port);
     refuseConnections();
     await().atMost(Duration.ofSeconds(15)).until(() -> fraud.health().status() == 503);
     assertThat(fraud.health().json("/status")).isEqualTo("DOWN");
 
-    var startedAt = System.nanoTime();
-    var response = fraud.check(UUID.randomUUID(), RECEIVER, "100.00");
-    var elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
-
-    assertThat(response.status()).isEqualTo(503);
-    assertThat(response.json("/code")).isEqualTo("TEMPORARILY_UNAVAILABLE");
-    assertThat(elapsed).isLessThan(Duration.ofSeconds(2));
-
     try (var grpc = new FraudGrpcClient(grpcPort)) {
-      startedAt = System.nanoTime();
+      var startedAt = System.nanoTime();
       var failure =
           FraudGrpcClient.failureOf(() -> grpc.check(UUID.randomUUID(), RECEIVER, "100.00"));
-      elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
+      var elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
 
       assertThat(failure).matches(f -> f.is(Status.Code.UNAVAILABLE, "TEMPORARILY_UNAVAILABLE"));
       assertThat(elapsed).isLessThan(Duration.ofSeconds(2));

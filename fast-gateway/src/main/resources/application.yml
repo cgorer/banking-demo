@@ -1,7 +1,5 @@
 server:
   port: 8382
-  # Cevap verilmeyen istekler kapanışı bekletmesin.
-  shutdown: immediate
 
 spring:
   application:
@@ -31,10 +29,6 @@ spring:
     hikari:
       # Çağıranın 5 sn'lik cevap süresinden kısa: veritabanı yoksa zamanında 503 dönebilelim.
       connection-timeout: 1000
-
-simulator:
-  # Cevap vermeyen modlarda isteğin bekletildiği süre; çağıranın 5 sn'lik cevap süresinden uzun.
-  no-response-hold: 30s
 
 management:
   endpoint:

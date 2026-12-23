@@ -28,7 +28,10 @@ class HappyPathIT {
     // Kimliği transfer gönderir, fraud her log satırının başına yazar.
     assertThat(bank.fraud.logs()).contains("[" + id + "]");
     assertBalance(sender, "900.00");
-    assertThat(bank.fastGateway.get("/payments/" + id).json("/status")).isEqualTo("ACCEPTED");
+    assertThat(
+            bank.fastGateway.query(
+                "SELECT decision FROM payment WHERE transfer_id = '%s'".formatted(id)))
+        .containsExactly("ACCEPTED");
     assertThat(paymentsFrom(sender)).isEqualTo("1");
     // Bildirim, müşteri COMPLETED gördükten sonra Kafka üzerinden gider.
     await()

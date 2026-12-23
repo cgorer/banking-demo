@@ -111,17 +111,6 @@ class PaymentGrpcIT {
     assertThat(savedPayments()).isEqualTo(1);
   }
 
-  /** Geçiş sırasında aynı ödeme iki yoldan da gelebilir; sayaç da ortaktır. */
-  @Test
-  void restAndGrpcShareTheDecisionAndTheMode() {
-    rest.setMode(RECEIVER, "REJECT", 1);
-
-    assertThat(rest.pay(transferId, RECEIVER, "100.00").status()).isEqualTo(422);
-
-    assertThat(payments.pay(transferId, RECEIVER, "100.00")).isEqualTo("RECEIVER_ACCOUNT_CLOSED");
-    assertThat(payments.pay(UUID.randomUUID(), RECEIVER, "100.00")).isEqualTo("ACCEPTED");
-  }
-
   // --- Cevap vermeyen modlar ---
 
   @ParameterizedTest

@@ -675,7 +675,7 @@ Kapsam dışı: gerçek SMS ya da e-posta, `notification`'dan `transfer`'e geri 
 
 ## 19. Değişiklik: Servisler arası iletişimin gRPC olması
 
-Durum: onaylandı (2026-12-23), henüz uygulanmadı.
+Durum: uygulandı (2026-12-23).
 
 Bu bölüm 1-18'i ve `SPEC-temporal.md`'yi değiştirir. Çelişirlerse bu bölüm geçerlidir; burada yazmayan her şey oradaki gibidir.
 
