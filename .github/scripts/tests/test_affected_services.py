@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 import unittest
@@ -6,7 +7,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).parents[1]
 sys.path.insert(0, str(SCRIPTS))
 
-from affected_services import SERVICES, to_test  # noqa: E402
+from affected_services import SERVICES, to_build, to_test  # noqa: E402
 
 ALL = ["account", "fast-gateway", "fraud", "notification", "transfer"]
 
@@ -19,6 +20,7 @@ class AffectedServicesTest(unittest.TestCase):
             with self.subTest(service):
                 self.assertEqual(to_test([f"{service}/src/main/java/A.java"]), [service])
                 self.assertEqual(to_test([f"{service}/pom.xml"]), [service])
+                self.assertEqual(to_build([f"{service}/pom.xml"]), [service])
 
     def test_several_services_run_once_each(self):
         files = ["transfer/pom.xml", "account/src/A.java", "transfer/src/B.java", "SPEC.md"]
@@ -36,12 +38,16 @@ class AffectedServicesTest(unittest.TestCase):
         ]:
             with self.subTest(file):
                 self.assertEqual(to_test([file]), ALL)
+                self.assertEqual(to_build([file]), ALL)
 
-    def test_files_no_service_test_depends_on_run_nothing(self):
+    def test_image_files_build_every_image_without_testing(self):
+        for file in ["Dockerfile", ".dockerignore", "compose.yaml"]:
+            with self.subTest(file):
+                self.assertEqual(to_test([file]), [])
+                self.assertEqual(to_build([file, "fraud/pom.xml"]), ALL)
+
+    def test_files_no_service_depends_on_run_nothing(self):
         for file in [
-            "Dockerfile",
-            ".dockerignore",
-            "compose.yaml",
             "e2e-tests/src/test/java/A.java",
             "e2e-tests/pom.xml",
             "debezium/transfer-outbox.json",
@@ -54,14 +60,17 @@ class AffectedServicesTest(unittest.TestCase):
         ]:
             with self.subTest(file):
                 self.assertEqual(to_test([file]), [])
+                self.assertEqual(to_build([file]), [])
 
     def test_unknown_file_runs_everything(self):
         for file in ["stock/pom.xml", "yeni.txt", "accounting/A.java", "docs/Dockerfile"]:
             with self.subTest(file):
                 self.assertEqual(to_test([file, "SPEC.md"]), ALL)
+                self.assertEqual(to_build([file, "SPEC.md"]), ALL)
 
     def test_no_change_runs_nothing(self):
         self.assertEqual(to_test([]), [])
+        self.assertEqual(to_build([]), [])
 
     def test_every_module_with_production_code_is_known(self):
         """Yeni servis listeye eklenmezse bu test düşer."""
@@ -71,7 +80,7 @@ class AffectedServicesTest(unittest.TestCase):
 
 
 class CommandLineTest(unittest.TestCase):
-    """İş akışı, git'in NUL ile ayırdığı listeyi verir ve JSON bekler."""
+    """İş akışı, git'in NUL ile ayırdığı listeyi verir; çıktıyı iş çıktısı olarak kullanır."""
 
     def run_with(self, stdin, *arguments):
         return subprocess.run(
@@ -83,13 +92,17 @@ class CommandLineTest(unittest.TestCase):
 
     def test_reads_names_as_git_writes_them(self):
         names = "fraud/src/boşluklu ad.java\0fraud/src/a\nb.java\0".encode()
-        self.assertEqual(self.run_with(names), '["fraud"]\n')
+        self.assertEqual(self.run_with(names), 'services=["fraud"]\nimages=["fraud"]\n')
+
+    def test_services_and_images_can_differ(self):
+        expected = f"services=[]\nimages={json.dumps(ALL)}\n"
+        self.assertEqual(self.run_with(b"Dockerfile\0"), expected)
 
     def test_no_change_is_an_empty_list(self):
-        self.assertEqual(self.run_with(b""), "[]\n")
+        self.assertEqual(self.run_with(b""), "services=[]\nimages=[]\n")
 
     def test_all_ignores_the_changes(self):
-        expected = '["account", "fast-gateway", "fraud", "notification", "transfer"]\n'
+        expected = f"services={json.dumps(ALL)}\nimages={json.dumps(ALL)}\n"
         self.assertEqual(self.run_with(b"", "--all"), expected)
 
 
