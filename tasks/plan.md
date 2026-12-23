@@ -58,9 +58,9 @@ flowchart LR
     73 --> 43
 ```
 
-#1-#18, #32, #33, #58-#60, #62 ve #69-#71 tamamlandı. #19 bekletiliyor (`blocked`); yarım işi `feat/19-uctan-uca-hatalar` dalındadır.
+#1-#18, #32, #33, #58-#60, #62 ve #69-#72 tamamlandı. #19 bekletiliyor (`blocked`); yarım işi `feat/19-uctan-uca-hatalar` dalındadır.
 
-**Sıradaki görev: #72.** Öncelik sırası: Aşama 8 (`oncelikli` etiketi, #69'dan #77'ye), sonra Aşama 7'nin kalanı (#61, #63, #64), sonra Aşama 6. #20, #19'u; #52 ve #53 de ikisini bekler.
+**Sıradaki görev: #73.** Öncelik sırası: Aşama 8 (`oncelikli` etiketi, #69'dan #77'ye), sonra Aşama 7'nin kalanı (#61, #63, #64), sonra Aşama 6. #20, #19'u; #52 ve #53 de ikisini bekler.
 
 **Paralel yapılabilir:** #11 bitince #12 ile #32; #16 bitince #17, #18 ve #33. #13-#16 aynı workflow kodunu değiştirdiği için sıralıdır. Aşama 8'de #69 bitince #70 ile #71, #71 bitince #73 ile #75 paraleldir; `transfer` geçişleri (#72, #74, #76) sıralıdır. Aşama 7 sıralıdır; her görev bir öncekinin kanıtına dayanır. #44 bitince #45 ve #48, #61 de bitince #47 paraleldir.
 
@@ -193,7 +193,8 @@ Denenmemiş tasarım kararları:
 - `account` örneklerine yük, istemcideki `round_robin` ile dağılır (19.3.4, #74); örneklere elle yönlendirme gerekmez.
 - gRPC'de "bağlanılamadı", hatanın neden zincirindeki `ConnectException` ya da `UnknownHostException` ile anlaşılır. grpc-java 1.84.1 ile gerçek bağlantılarda ölçüldü (19.3.3); belgelenmiş bir söz olmadığından `ParticipantGrpcIT` her derlemede sınar.
 - gRPC sunucu kalıbı `fraud`'dadır: `@GrpcService`, `@GrpcAdvice`, testlerde rastgele port. `@GrpcAdvice` sınıfı ve metotları `public` olmalıdır; değilse Spring gRPC her hatayı `INTERNAL` yapar (#71).
-- `transfer`'in gRPC istemcisi Boot'un starter'ını değil, doğrudan grpc-java kanalını kullanır (19.4).
+- `transfer`'in gRPC istemcisi `spring-boot-starter-grpc-client`'tır, `grpc-netty-shaded` ile (19.4). Yeni katılımcı için adres `spring.grpc.client.channel.<ad>.target`'a yazılır (#72).
+- Havale kimliği `x-transfer-id` ile gider. Sunucudaki interceptor en dışta (`HIGHEST_PRECEDENCE`) durmalıdır; yoksa hata satırları kimliksiz kalır (#72).
 - Bildirim yolu taşınırken REST ve Kafka bir süre birlikte çalışacaktı (#60-#61); istek üzerine REST çağrısı #60 ile aynı PR'da kalktı. Sürmekte olan eski havalelerin bildirimi kaybolmaz: olayları eski bildirim adımında `outbox`'a yazılır.
 - Debezium yalnızca `e2e-tests`'te açılır; `transfer` testleri `outbox` satırına, `notification` testleri gerçek Kafka'ya bakar (18.5).
 

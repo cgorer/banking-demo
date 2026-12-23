@@ -7,5 +7,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 record ParticipantProperties(
     Duration connectTimeout, Endpoint account, Endpoint fraud, Endpoint fastGateway) {
 
+  /** gRPC ile çağrılan katılımcının adresi burada değil, Spring'in kanal ayarındadır. */
   record Endpoint(String baseUrl, Duration responseTimeout) {}
 }

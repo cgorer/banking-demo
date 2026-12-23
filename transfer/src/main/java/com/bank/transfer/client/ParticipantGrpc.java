@@ -5,16 +5,15 @@ import io.grpc.ConnectivityState;
 import io.grpc.Deadline;
 import io.grpc.ManagedChannel;
 import io.grpc.MethodDescriptor;
-import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
-import io.grpc.netty.shaded.io.netty.channel.ChannelOption;
 import io.grpc.stub.ClientCalls;
 import java.time.Duration;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 
 /** Tek bir katılımcıya gRPC isteği gönderir. Hata fırlatmaz; her sonuç bir değere çevrilir. */
-class ParticipantGrpc implements AutoCloseable {
+class ParticipantGrpc {
 
   private final ManagedChannel channel;
   private final String errorDomain;
@@ -22,34 +21,34 @@ class ParticipantGrpc implements AutoCloseable {
   private final Duration deadline;
 
   /**
-   * @param target {@code dns:///} adresi; ad birden çok örneğe çözülürse çağrılar dağıtılır
    * @param errorDomain katılımcının hata ayrıntılarındaki {@code domain}
    */
   ParticipantGrpc(
-      String target, String errorDomain, Duration connectTimeout, Duration responseTimeout) {
+      ManagedChannel channel,
+      String errorDomain,
+      Duration connectTimeout,
+      Duration responseTimeout) {
+    this.channel = channel;
     this.errorDomain = errorDomain;
     this.connectTimeout = connectTimeout;
     // gRPC'nin deadline'ı bağlantı kurulmasını da kapsar.
     this.deadline = connectTimeout.plus(responseTimeout);
-    this.channel =
-        NettyChannelBuilder.forTarget(target)
-            .usePlaintext()
-            .withOption(ChannelOption.CONNECT_TIMEOUT_MILLIS, (int) connectTimeout.toMillis())
-            .defaultLoadBalancingPolicy("round_robin")
-            // Tekrar kararı saga'ya aittir (SPEC 4.4).
-            .disableRetry()
-            .build();
   }
 
   <Q, R> CallOutcome call(
-      MethodDescriptor<Q, R> method, Q request, Function<R, CallOutcome> onAnswer) {
+      UUID transferId,
+      MethodDescriptor<Q, R> method,
+      Q request,
+      Function<R, CallOutcome> onAnswer) {
     var expiry = Deadline.after(deadline.toMillis(), TimeUnit.MILLISECONDS);
     reconnectIfBroken();
+    var options =
+        CallOptions.DEFAULT
+            .withDeadline(expiry)
+            .withOption(TransferIdInterceptor.TRANSFER_ID, transferId);
     R answer;
     try {
-      answer =
-          ClientCalls.blockingUnaryCall(
-              channel, method, CallOptions.DEFAULT.withDeadline(expiry), request);
+      answer = ClientCalls.blockingUnaryCall(channel, method, options, request);
     } catch (RuntimeException e) {
       return GrpcOutcomeClassifier.classify(e, errorDomain);
     }
@@ -73,10 +72,5 @@ class ParticipantGrpc implements AutoCloseable {
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
     }
-  }
-
-  @Override
-  public void close() {
-    channel.shutdownNow();
   }
 }

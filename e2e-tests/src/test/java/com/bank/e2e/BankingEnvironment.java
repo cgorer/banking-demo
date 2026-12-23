@@ -88,7 +88,7 @@ final class BankingEnvironment {
         .dependsOn(temporal)
         .withEnv("SPRING_TEMPORAL_CONNECTION_TARGET", "temporal:7233")
         .withEnv("PARTICIPANTS_ACCOUNT_BASEURL", "http://account:8182")
-        .withEnv("PARTICIPANTS_FRAUD_BASEURL", "http://fraud:8282")
+        .withEnv("SPRING_GRPC_CLIENT_CHANNEL_FRAUD_TARGET", "dns:///fraud:9282")
         .withEnv("PARTICIPANTS_FASTGATEWAY_BASEURL", "http://fast-gateway:8382");
     notification
         .application
@@ -272,6 +272,10 @@ final class BankingEnvironment {
 
     Response get(String path) {
       return exchange(HttpRequest.newBuilder(uri(path)).build());
+    }
+
+    String logs() {
+      return application.getLogs();
     }
 
     private Response put(String path, String body) {

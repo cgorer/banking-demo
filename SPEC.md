@@ -818,6 +818,7 @@ Yanlış sınıflandırmanın iki yönü eşit değildir. `NOT_PROCESSED`'i `UNK
 - **Otomatik tekrar kapalıdır** (`disableRetry`). gRPC bazı çağrıları kendiliğinden yeniden gönderir; her deneme Temporal geçmişinde görünmelidir.
 - **Yeniden bağlanma:** Kopan kanal giderek uzayan aralıklarla bağlanmayı dener ve arada gelen çağrıları hemen reddeder. Düzelen servis bu yüzden geç fark edilebilir, FAST'in 5 denemesi boşa gidebilir. İstemci, kanal hata durumundaysa çağrıdan önce beklemeyi sıfırlar (`resetConnectBackoff`) ve bağlantıya bağlantı süresi (1 sn) kadar zaman tanır; bu süre deadline'ın içindedir.
 - **Birden çok örnek:** Kanal `dns:///` adresiyle ve `round_robin` ile açılır. gRPC'nin varsayılanı bütün çağrıları tek bağlantıdan, yani tek örneğe gönderir; `account` üç örneğe çıkınca (`SPEC-hisse.md` 4.5) yük dağılmazdı.
+- **Havale kimliği loglar için de gider.** Bir client interceptor, `transferId`'yi her çağrının metadata'sına `x-transfer-id` olarak koyar. İş kararı buna dayanmaz; tekilleştirme mesajdaki `transfer_id` iledir. Yeni bir kimlik üretilmez, havalenin kimliği bütün adımlarda ortaktır.
 
 #### 19.3.5 Sunucu
 
@@ -831,6 +832,7 @@ Yanlış sınıflandırmanın iki yönü eşit değildir. `NOT_PROCESSED`'i `UNK
 
 - İş mantığı değişmez: gRPC sınıfları, bugünkü controller'lar gibi var olan servis sınıflarını çağırır. Idempotency, bloke tablosu (5.3) ve doğrulama kuralları aynıdır.
 - `ACCEPT_NO_RESPONSE` ve `DROP_NO_RESPONSE` modlarında çağrı thread tutmadan cevapsız bırakılır. `UNAVAILABLE` modu, `TEMPORARILY_UNAVAILABLE` ayrıntılı hata döner.
+- Bir server interceptor `x-transfer-id`'yi log bağlamına (MDC) yazar; çağrı sırasında yazılan her satır, hata satırları dahil, kimliği `[...]` içinde taşır. Metadata yoksa ya da UUID değilse yok sayılır ve değeri loga yazılmaz. gRPC thread'leri yeniden kullandığı için kimlik her olaydan sonra kaldırılır; kalsaydı bir havalenin kimliği başkasının loguna geçerdi.
 - Reflection açıktır; `grpcurl` ile `.proto` dosyası vermeden çağrı yapılabilir. Portlar yalnızca 127.0.0.1'e açılır, TLS ve kimlik doğrulama REST'teki gibi yoktur.
 
 #### 19.3.6 Süren havaleler ve geçiş
@@ -843,7 +845,7 @@ Yanlış sınıflandırmanın iki yönü eşit değildir. `NOT_PROCESSED`'i `UNK
 | Parça | Sürüm | Not |
 |---|---|---|
 | `spring-boot-starter-grpc-server` | Spring Boot 4.1.2 yönetir | Katılımcılar için. Spring gRPC 1.1.2, grpc-java 1.84.1, Netty |
-| `grpc-netty-shaded` | 1.84.1, Spring Boot yönetir | `transfer`'in istemcisi için. Temporal zaten getiriyor; istemci starter'ı ikinci bir Netty eklerdi. 19.3.4'teki ayarlar doğrudan kanalda yapılır. |
+| `spring-boot-starter-grpc-client` | Spring Boot 4.1.2 yönetir | `transfer`'in istemcisi için. Kanalları Spring kurar ve kapatır; adres `spring.grpc.client.channel.<ad>.target`, 19.3.4'teki ayarlar `GrpcChannelBuilderCustomizer` ile verilir. Hata sınıflandırması ve yeniden bağlanma bizim kodumuzdur. `grpc-netty` çıkarılır, Temporal'ın da kullandığı `grpc-netty-shaded` (1.84.1) kullanılır. |
 | `io.github.ascopes:protobuf-maven-plugin` | 5.1.11, Spring Boot yönetir | `contracts/`'tan kod üretir; `protoc`'u kendisi indirir |
 
 `ErrorInfo` için gereken `proto-google-common-protos` doğrudan ya da dolaylı bağımlılık olarak gelir. WireMock'un başka kullanıcısı kalmazsa kaldırılır.

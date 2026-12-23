@@ -5,16 +5,18 @@ import static com.bank.transfer.workflow.FakeParticipants.FRAUD_CHECK;
 import static com.bank.transfer.workflow.FakeParticipants.HOLD;
 import static com.bank.transfer.workflow.FakeParticipants.PAYMENT;
 import static com.bank.transfer.workflow.FakeParticipants.RELEASE;
+import static com.bank.transfer.workflow.FakeParticipants.fraudFails;
 import static com.bank.transfer.workflow.FakeParticipants.problem;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
+import io.grpc.Status;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 /**
- * Geçici hatalar gerçek HTTP ve gerçek Temporal ile. Bütün beklemeler ve vazgeçme noktaları {@link
+ * Geçici hatalar gerçek ağ ve gerçek Temporal ile. Bütün beklemeler ve vazgeçme noktaları {@link
  * TransferWorkflowTest} içindedir; burada saat atlanamaz.
  */
 class TemporaryFailureIT extends WorkflowScenario {
@@ -24,7 +26,8 @@ class TemporaryFailureIT extends WorkflowScenario {
 
   @Test
   void ac08_transferCompletesAfterFraudRecovers() {
-    PARTICIPANTS.answerFirst(FRAUD_CHECK, UNAVAILABLE, UNAVAILABLE);
+    var unavailable = fraudFails(Status.Code.UNAVAILABLE, "TEMPORARILY_UNAVAILABLE");
+    PARTICIPANTS.answerFraudFirst(unavailable, unavailable);
 
     var id = runToCompletion();
 
