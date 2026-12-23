@@ -44,7 +44,6 @@ paths:
                 amount: "100.00"
                 status: PENDING
                 failureCode: null
-                notificationStatus: PENDING
                 attentionRequired: false
         "400":
           $ref: "#/components/responses/InvalidRequest"
@@ -70,7 +69,6 @@ paths:
                 amount: "100.00"
                 status: COMPLETED
                 failureCode: null
-                notificationStatus: PENDING
                 attentionRequired: false
         "400":
           $ref: "#/components/responses/InvalidRequest"
@@ -186,7 +184,7 @@ components:
           pattern: "^(?!0(\\.0{1,2})?$)(0|[1-9][0-9]{0,16})(\\.[0-9]{1,2})?$"
     Transfer:
       type: object
-      required: [transferId, senderIban, receiverIban, amount, status, failureCode, notificationStatus, attentionRequired]
+      required: [transferId, senderIban, receiverIban, amount, status, failureCode, attentionRequired]
       additionalProperties: false
       properties:
         transferId:
@@ -204,11 +202,6 @@ components:
           oneOf:
             - $ref: "#/components/schemas/FailureCode"
             - type: "null"
-        notificationStatus:
-          description: Artık güncellenmez, yeni havalelerde `PENDING` kalır; kaldırılacaktır.
-          deprecated: true
-          type: string
-          enum: [PENDING, SENT, FAILED]
         attentionRequired:
           type: boolean
           description: Havale uzun süredir ilerleyemiyor ya da insan incelemesi bekliyor.

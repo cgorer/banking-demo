@@ -20,7 +20,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -31,7 +30,6 @@ import org.springframework.kafka.core.KafkaTemplate;
 @ExtendWith(OutputCaptureExtension.class)
 class TransferEventsIT {
 
-  @LocalServerPort int port;
   @Autowired JdbcClient jdbc;
   @Autowired KafkaTemplate<String, String> kafka;
 
@@ -90,26 +88,6 @@ class TransferEventsIT {
   }
 
   @Test
-  void notificationAlreadySentOverRestIsNotAProblem(CapturedOutput output) {
-    var response = sendOverRest();
-    publish(finished(transferId, "100.00", "COMPLETED", null));
-
-    awaitEverythingBeforeThisIsRead();
-
-    assertThat(response.status()).isEqualTo(200);
-    assertHandledOnceWithoutErrors(output);
-  }
-
-  @Test
-  void restCallAfterTheEventIsNotAProblem(CapturedOutput output) {
-    publish(finished(transferId, "100.00", "COMPLETED", null));
-    awaitNotification(transferId);
-
-    assertThat(sendOverRest().status()).isEqualTo(200);
-    assertHandledOnceWithoutErrors(output);
-  }
-
-  @Test
   void unknownFieldIsIgnored() {
     var value = finished(transferId, "100.00", "COMPLETED", null).value();
     publish(message(transferId, value.replaceFirst("\\{", "{\"yeniAlan\": {\"a\": 1}, ")));
@@ -119,12 +97,6 @@ class TransferEventsIT {
 
   private void publish(ProducerRecord<String, String> event) {
     kafka.send(event).join();
-  }
-
-  private NotificationClient.Response sendOverRest() {
-    return new NotificationClient(port)
-        .send(
-            transferId.toString(), NotificationClient.body(RECEIVER, "100.00", "COMPLETED", null));
   }
 
   /** Mesajlar sırayla okunur: sonradan yazılan işlendiyse öncekiler de işlenmiştir. */

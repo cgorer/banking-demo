@@ -12,10 +12,7 @@ import java.util.List;
 import java.util.UUID;
 import org.apache.kafka.clients.admin.Admin;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.MethodOrderer;
-import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -34,7 +31,6 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** Veritabanını kapattığı için diğer testlerle paylaşmaz. */
 @Testcontainers
-@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @ExtendWith(OutputCaptureExtension.class)
 class DatabaseDownIT {
@@ -44,9 +40,6 @@ class DatabaseDownIT {
 
   @Container @ServiceConnection
   static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.4.0");
-
-  private static final String BODY =
-      NotificationClient.body("TR540006400000000000002001", "100.00", "COMPLETED", null);
 
   @LocalServerPort int port;
   @Autowired JdbcClient jdbc;
@@ -59,7 +52,6 @@ class DatabaseDownIT {
   }
 
   @Test
-  @Order(2)
   void ac58_eventWaitsForTheDatabaseInsteadOfBeingLost(CapturedOutput output) throws Exception {
     var transferId = UUID.randomUUID();
     var next = UUID.randomUUID();
@@ -96,21 +88,13 @@ class DatabaseDownIT {
   }
 
   @Test
-  @Order(1)
-  void answersTemporarilyUnavailableBeforeTheCallerTimesOut() throws Exception {
-    var notifications = new NotificationClient(port);
-    assertThat(notifications.send(UUID.randomUUID().toString(), BODY).status()).isEqualTo(200);
+  void healthIsDownWithoutTheDatabase() throws Exception {
+    var notifications = new NotificationHttpClient(port);
+
     allowConnections(false);
+
     await().atMost(Duration.ofSeconds(15)).until(() -> notifications.health().status() == 503);
     assertThat(notifications.health().json("/status")).isEqualTo("DOWN");
-
-    var startedAt = System.nanoTime();
-    var response = notifications.send(UUID.randomUUID().toString(), BODY);
-    var elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
-
-    assertThat(response.status()).isEqualTo(503);
-    assertThat(response.json("/code")).isEqualTo("TEMPORARILY_UNAVAILABLE");
-    assertThat(elapsed).isLessThan(Duration.ofSeconds(2));
   }
 
   /** Konteyner durdurulmaz: boşa çıkan portu başka bir testin veritabanı alabilir. */

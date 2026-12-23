@@ -3,53 +3,13 @@ info:
   title: Notification API
   version: 1.0.0
   description: |
-    Müşteriye havalenin sonucunu bildirir. Bir havalenin tek sonucu, dolayısıyla tek bildirimi vardır.
-
-    `TEMPORARILY_UNAVAILABLE` kodlu `503` dışındaki her 5xx cevabının sonucu belirsizdir: iş
-    yapılmış da olabilir, yapılmamış da.
+    Yalnızca sağlık durumu. Bildirimler `transfer.events` topic'inden doğar
+    (`transfer-events.schema.json`).
 servers:
   - url: http://localhost:8482
 # V1'de kimlik doğrulama yoktur (SPEC 16).
 security: []
 paths:
-  /notifications/{transferId}:
-    parameters:
-      - $ref: "#/components/parameters/TransferId"
-    put:
-      operationId: sendNotification
-      summary: Havale sonucunu müşteriye bildir
-      description: |
-        Karar saklanır: aynı `transferId` ve aynı içerikle gelen her çağrı ilk cevabı alır, ret
-        dahil. İş ikinci kez yapılmaz. Aynı `transferId` farklı içerikle gelirse
-        `409 IDEMPOTENCY_CONFLICT` döner ve kayıt değişmez.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/NotificationRequest"
-            example:
-              senderIban: TR060006200000000000001001
-              receiverIban: TR540006400000000000002001
-              amount: "100.00"
-              outcome: REJECTED
-              failureCode: INSUFFICIENT_FUNDS
-      responses:
-        "200":
-          description: Bildirim gönderildi
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Notification"
-              example:
-                transferId: 7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34
-                status: SENT
-        "400":
-          $ref: "#/components/responses/InvalidRequest"
-        "409":
-          $ref: "#/components/responses/IdempotencyConflict"
-        "503":
-          $ref: "#/components/responses/TemporarilyUnavailable"
   /actuator/health:
     get:
       operationId: getHealth
@@ -86,124 +46,7 @@ paths:
               example:
                 status: DOWN
 components:
-  parameters:
-    TransferId:
-      name: transferId
-      in: path
-      required: true
-      description: Havalenin kimliği. Aynı zamanda idempotency anahtarıdır.
-      schema:
-        $ref: "#/components/schemas/TransferId"
-  responses:
-    InvalidRequest:
-      description: |
-        İstek sözleşmeye uymuyor. Hiçbir şey kaydedilmez.
-      content:
-        application/problem+json:
-          schema:
-            $ref: "#/components/schemas/InvalidRequestProblem"
-          examples:
-            INVALID_REQUEST:
-              value:
-                title: Geçersiz istek
-                status: 400
-                code: INVALID_REQUEST
-    IdempotencyConflict:
-      description: |
-        Bu `transferId` daha önce farklı içerikle kullanıldı. Mevcut kayıt değişmez.
-      content:
-        application/problem+json:
-          schema:
-            $ref: "#/components/schemas/IdempotencyConflictProblem"
-          examples:
-            IDEMPOTENCY_CONFLICT:
-              value:
-                title: Kimlik farklı içerikle kullanılmış
-                status: 409
-                code: IDEMPOTENCY_CONFLICT
-    TemporarilyUnavailable:
-      description: |
-        İstek **hiç işlenmedi** ve hiçbir kayıt bırakmadı; güvenle tekrar denenebilir. Servis bu kodu
-        ancak bunu garanti edebiliyorsa döner. Bu cevap bir karar değildir, saklanmaz.
-      content:
-        application/problem+json:
-          schema:
-            $ref: "#/components/schemas/TemporarilyUnavailableProblem"
-          examples:
-            TEMPORARILY_UNAVAILABLE:
-              value:
-                title: Servis geçici olarak kullanılamıyor
-                status: 503
-                code: TEMPORARILY_UNAVAILABLE
   schemas:
-    NotificationRequest:
-      type: object
-      required: [senderIban, receiverIban, amount, outcome, failureCode]
-      properties:
-        senderIban:
-          $ref: "#/components/schemas/Iban"
-        receiverIban:
-          $ref: "#/components/schemas/Iban"
-        amount:
-          $ref: "#/components/schemas/Amount"
-        outcome:
-          type: string
-          enum: [COMPLETED, REJECTED, FAILED]
-        failureCode:
-          description: "`REJECTED` ve `FAILED` için zorunlu, `COMPLETED` için `null`."
-          oneOf:
-            - $ref: "#/components/schemas/FailureCode"
-            - type: "null"
-      if:
-        properties:
-          outcome:
-            enum: [REJECTED, FAILED]
-      then:
-        properties:
-          failureCode:
-            $ref: "#/components/schemas/FailureCode"
-      else:
-        properties:
-          failureCode:
-            type: "null"
-    Notification:
-      type: object
-      required: [transferId, status]
-      additionalProperties: false
-      properties:
-        transferId:
-          $ref: "#/components/schemas/TransferId"
-        status:
-          const: SENT
-    FailureCode:
-      type: string
-      enum:
-        - FRAUD_LIMIT_EXCEEDED
-        - FRAUD_BLACKLISTED
-        - FRAUD_UNAVAILABLE
-        - INSUFFICIENT_FUNDS
-        - ACCOUNT_NOT_FOUND
-        - ACCOUNT_UNAVAILABLE
-        - RECEIVER_ACCOUNT_CLOSED
-        - FAST_REJECTED
-        - FAST_UNAVAILABLE
-        - INTERNAL_ERROR
-    TransferId:
-      type: string
-      format: uuid
-      examples: ["7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34"]
-    Iban:
-      type: string
-      description: Türkiye IBAN'ı, 26 karakter. Mod-97 kontrolü desenle ifade edilemez; servis ayrıca yapar.
-      minLength: 26
-      maxLength: 26
-      pattern: "^TR[0-9]{8}[0-9A-Z]{16}$"
-      examples: ["TR060006200000000000001001"]
-    Amount:
-      type: string
-      description: Sıfırdan büyük TRY tutarı, tam iki ondalıkla.
-      pattern: "^(?!0\\.00$)(0|[1-9][0-9]{0,16})\\.[0-9]{2}$"
-      examples: ["1250.00"]
     Health:
       type: object
       description: Biçimi Spring Boot Actuator belirler; yalnızca `status` alanına güvenilir.
@@ -211,44 +54,3 @@ components:
       properties:
         status:
           type: string
-    Problem:
-      type: object
-      description: RFC 9457 hata gövdesi. Karar yalnızca `code` alanına göre verilir.
-      required: [title, status, code]
-      additionalProperties: false
-      properties:
-        type:
-          type: string
-          format: uri-reference
-        title:
-          type: string
-        status:
-          type: integer
-        detail:
-          type: string
-        instance:
-          type: string
-          format: uri-reference
-        code:
-          type: string
-    InvalidRequestProblem:
-      allOf:
-        - $ref: "#/components/schemas/Problem"
-        - type: object
-          properties:
-            code:
-              enum: [INVALID_REQUEST]
-    IdempotencyConflictProblem:
-      allOf:
-        - $ref: "#/components/schemas/Problem"
-        - type: object
-          properties:
-            code:
-              enum: [IDEMPOTENCY_CONFLICT]
-    TemporarilyUnavailableProblem:
-      allOf:
-        - $ref: "#/components/schemas/Problem"
-        - type: object
-          properties:
-            code:
-              enum: [TEMPORARILY_UNAVAILABLE]

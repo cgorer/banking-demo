@@ -4,7 +4,6 @@ import com.bank.transfer.domain.Amount;
 import com.bank.transfer.domain.FailureCode;
 import com.bank.transfer.domain.Iban;
 import com.bank.transfer.domain.IdempotencyKey;
-import com.bank.transfer.domain.NotificationStatus;
 import com.bank.transfer.domain.Transfer;
 import com.bank.transfer.domain.TransferOrder;
 import com.bank.transfer.domain.TransferStatus;
@@ -22,8 +21,7 @@ public class TransferRepository {
 
   private static final String SELECT =
       """
-      SELECT id, sender_iban, receiver_iban, amount, status, failure_code, notification_status,
-             attention_required
+      SELECT id, sender_iban, receiver_iban, amount, status, failure_code, attention_required
       FROM transfer
       """;
 
@@ -43,8 +41,8 @@ public class TransferRepository {
     return jdbc.sql(
                 """
                 INSERT INTO transfer (id, idempotency_key, sender_iban, receiver_iban, amount,
-                                      status, notification_status)
-                VALUES (:id, :key, :senderIban, :receiverIban, :amount, 'PENDING', 'PENDING')
+                                      status)
+                VALUES (:id, :key, :senderIban, :receiverIban, :amount, 'PENDING')
                 ON CONFLICT (idempotency_key) DO NOTHING
                 """)
             .param("id", id)
@@ -122,14 +120,6 @@ public class TransferRepository {
     return find(id).orElseThrow();
   }
 
-  public void markNotified(UUID id) {
-    update("notification_status = 'SENT'", id);
-  }
-
-  public void markNotificationFailed(UUID id) {
-    update("notification_status = 'FAILED'", id);
-  }
-
   /** İşaret, havale sonuçlanınca kalkar. */
   public void requireAttention(UUID id) {
     update("attention_required = true", id);
@@ -149,7 +139,6 @@ public class TransferRepository {
             new Amount(row.getBigDecimal("amount"))),
         TransferStatus.valueOf(row.getString("status")),
         failureCode == null ? null : FailureCode.valueOf(failureCode),
-        NotificationStatus.valueOf(row.getString("notification_status")),
         row.getBoolean("attention_required"));
   }
 }

@@ -65,7 +65,6 @@ class TransferApiIT {
     assertThat(response.json("/receiverIban")).isEqualTo(RECEIVER);
     assertThat(response.json("/amount")).isEqualTo("100.00");
     assertThat(response.json("/status")).isEqualTo("PENDING");
-    assertThat(response.json("/notificationStatus")).isEqualTo("PENDING");
     assertThat(response.json("/attentionRequired")).isEqualTo("false");
   }
 
@@ -204,7 +203,7 @@ class TransferApiIT {
     jdbc.sql(
             """
             UPDATE transfer
-            SET status = 'COMPLETED', notification_status = 'SENT', attention_required = true
+            SET status = 'COMPLETED', attention_required = true
             """)
         .update();
 
@@ -213,7 +212,6 @@ class TransferApiIT {
     assertThat(response.status()).isEqualTo(200);
     assertThat(response.json("/transferId")).isEqualTo(created.json("/transferId"));
     assertThat(response.json("/status")).isEqualTo("COMPLETED");
-    assertThat(response.json("/notificationStatus")).isEqualTo("SENT");
     assertThat(response.json("/attentionRequired")).isEqualTo("true");
   }
 

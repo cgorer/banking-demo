@@ -489,9 +489,9 @@ V1 için açık soru yok; 18. bölümün kararları 18.8'de, 19. bölümünkiler
 
 ## 18. Değişiklik: Bildirimin Kafka üzerinden gitmesi
 
-Durum: onaylandı (2026-12-23), henüz uygulanmadı.
+Durum: uygulandı (2026-12-23).
 
-Bu bölüm 1-17'yi ve `SPEC-temporal.md`'yi değiştirir. Çelişirlerse bu bölüm geçerlidir; burada yazmayan her şey oradaki gibidir. Uygulanana kadar 1-17 çalışan sistemi anlatır.
+Bu bölüm 1-17'yi ve `SPEC-temporal.md`'yi değiştirir. Çelişirlerse bu bölüm geçerlidir; burada yazmayan her şey oradaki gibidir.
 
 ### 18.1 Amaç
 

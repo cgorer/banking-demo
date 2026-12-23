@@ -16,6 +16,10 @@ public interface TransferRecordActivities {
   /** Teknik nedenle yapılamadı. */
   void fail(UUID transferId, FailureCode failureCode);
 
+  /**
+   * Bu ve sonraki activity yalnızca eski kodla sonuçlanmış havalelerin geçmişindedir (SPEC 18.3.6).
+   * Hiçbir şey yazmaz; silinirse o havaleler bitemez.
+   */
   void markNotified(UUID transferId);
 
   void markNotificationFailed(UUID transferId);
