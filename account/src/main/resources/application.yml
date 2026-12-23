@@ -4,6 +4,12 @@ server:
 spring:
   application:
     name: account
+  grpc:
+    server:
+      port: 9182
+      # Sağlık HTTP'den okunur (/actuator/health).
+      health:
+        enabled: false
   datasource:
     # Compose ve canlı ortam SPRING_DATASOURCE_* değişkenleriyle ezer.
     url: jdbc:postgresql://localhost:15182/account
@@ -17,3 +23,8 @@ management:
   endpoint:
     health:
       show-components: always
+
+# Her satırda havalenin kimliği; havale dışındaki satırlarda [-].
+logging:
+  pattern:
+    correlation: "[%X{transferId:--}] "
