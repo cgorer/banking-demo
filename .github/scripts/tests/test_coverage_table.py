@@ -32,7 +32,7 @@ class TableTest(unittest.TestCase):
 
         text = table(["account", "transfer"], current, main, "5b78f55c0ffee")
 
-        self.assertIn("**Coverage** (`main` `5b78f55` ile karşılaştırma)", text)
+        self.assertIn("**Coverage** (son tam çalışma `5b78f55` ile karşılaştırma)", text)
         self.assertEqual(
             self.rows(text),
             [
@@ -54,7 +54,7 @@ class TableTest(unittest.TestCase):
         text = table(["fraud"], {"fraud": counts(98.3, 95.3)}, {}, None)
 
         self.assertEqual(self.rows(text), ["| fraud | %98,3 | — | %95,3 | — |"])
-        self.assertIn("`main` için saklanmış bir sonuç yok", text)
+        self.assertIn("karşılaştırılacak bir sonuç yok", text)
 
     def test_service_missing_from_main_is_a_dash_with_the_reason(self):
         current = {"account": counts(90, 80), "fraud": counts(98.3, 95.3)}
@@ -65,7 +65,7 @@ class TableTest(unittest.TestCase):
             self.rows(text),
             ["| account | %90,0 | 0,0 | %80,0 | 0,0 |", "| fraud | %98,3 | — | %95,3 | — |"],
         )
-        self.assertIn("`main` sonucunda olmayan servisler: fraud", text)
+        self.assertIn("Karşılaştırılan sonuçta olmayan servisler: fraud", text)
 
     def test_code_without_branches_has_no_percentage(self):
         nothing = {"fraud": {"line": (1, 1), "branch": (0, 0)}}

@@ -4,17 +4,17 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    tags: ['v*']
 
 # Yazma yetkisi gereken iş bunu kendisi ister.
 permissions:
   contents: read
 
-# Yeni commit gelince eski çalışma iptal olur; main'de de yalnızca son commit'inki sürer.
-# main'de her çalışma bütün servisleri kapsadığı için aradakilerin iptali eksik bırakmaz.
+# PR'a yeni commit gelince eskisi iptal olur. Sürüm etiketleri tek gruptadır: aynı anda çalışmaz,
+# süren iptal edilmez; yarıda kesilen gönderim sürümü eksik imajla bırakırdı.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || 'surum' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # pipefail açık olsun: bir boru hattının ilk komutu düşünce adım yeşil kalmasın.
 defaults:
@@ -148,10 +148,10 @@ jobs:
           pattern: coverage-*
           path: coverage
           merge-multiple: true
-      # Yalnızca bu deponun main'e push çalışmalarına bakılır; PR'ın yüklediği dosya kullanılmaz.
-      - name: main'in son sonucunu bul
+      # Yalnızca push (sürüm etiketi) çalışmalarına bakılır; PR'ın yüklediği dosya kullanılmaz.
+      - name: Son tam çalışmanın sonucunu bul
         run: |
-          runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=20"
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&per_page=20"
           gh api "$runs" --jq '.workflow_runs[] | "\(.id) \(.head_sha)"' > runs.txt
           while read -r run commit; do
             found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?name=coverage-main" \
@@ -257,14 +257,15 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      # main bu arada ilerlediyse latest'i yeni commit'in çalışması taşır; eskisi geri almasın.
+      # latest en büyük sürümdedir; eski sürümün yeniden çalıştırılması onu geri almasın.
       - name: İmajları derle ve gönder
         env:
           IMAGES: ${{ needs.changes.outputs.images }}
         run: |
-          tags=("$GITHUB_SHA")
-          newest=$(git ls-remote origin refs/heads/main | cut -f1)
-          if [ "$newest" = "$GITHUB_SHA" ]; then tags+=(latest); fi
+          tags=("$GITHUB_SHA" "$GITHUB_REF_NAME")
+          newest=$(git -c versionsort.suffix=- ls-remote --refs --sort=-version:refname origin 'refs/tags/v*' \
+            | sed -n '1s|.*refs/tags/||p')
+          if [ "$newest" = "$GITHUB_REF_NAME" ]; then tags+=(latest); fi
           .github/scripts/images.sh "$IMAGES" "ghcr.io/$GITHUB_REPOSITORY" "${tags[@]}"
 
   # Atlanan iş sorun değildir; düşen ya da iptal edilen iş kırmızıdır.
