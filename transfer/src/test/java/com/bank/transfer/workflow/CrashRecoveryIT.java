@@ -12,11 +12,7 @@ import static com.bank.transfer.workflow.FakeParticipants.success;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -27,11 +23,6 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.wait.strategy.Wait;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Paketlenmiş uygulama, uzak çağrıların cevabını beklerken {@code SIGKILL} ile öldürülür ve yeniden
@@ -39,12 +30,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  */
 class CrashRecoveryIT {
 
-  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
-  private static final GenericContainer<?> TEMPORAL =
-      new GenericContainer<>("temporalio/temporal:1.11.0")
-          .withCommand("server", "start-dev", "--ip", "0.0.0.0", "--headless")
-          .withExposedPorts(7233)
-          .waitingFor(Wait.forSuccessfulCommand("temporal operator cluster health"));
+  private static final TransferProcesses TRANSFER = new TransferProcesses();
   private static final FakeParticipants PARTICIPANTS = new FakeParticipants();
 
   private static final CountDownLatch REACHED_THE_CRASH =
@@ -52,9 +38,6 @@ class CrashRecoveryIT {
   private static final CountDownLatch CRASHED = new CountDownLatch(1);
   private static final Map<UUID, Long> RESUMED_AT = new ConcurrentHashMap<>();
 
-  private static JdbcClient jdbc;
-  private static List<String> command;
-  private static Process application;
   private static long restartedAt;
 
   /** Çökme anında cevabı beklenen çağrı ve havalenin bütün çağrıları, çökmeden öncekiler dahil. */
@@ -84,13 +67,13 @@ class CrashRecoveryIT {
 
   @BeforeAll
   static void crashAndRestart() throws Exception {
-    POSTGRES.start();
-    TEMPORAL.start();
-    jdbc =
-        JdbcClient.create(
-            new DriverManagerDataSource(
-                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
-    command = command();
+    // Bekletilen cevaplar, bütün havaleler yakalanana kadar zaman aşımına uğramasın.
+    TRANSFER.startInfrastructure(
+        PARTICIPANTS,
+        "--participants.account.response-timeout=30s",
+        "--participants.fraud.response-timeout=30s",
+        "--participants.fast-gateway.response-timeout=30s",
+        "--participants.notification.response-timeout=30s");
     PARTICIPANTS.reset();
     PARTICIPANTS.answer(
         InterruptedTransfer.AC33_ACCEPTED_PAYMENT.only(QUERY), success("status", "ACCEPTED"));
@@ -98,36 +81,34 @@ class CrashRecoveryIT {
         InterruptedTransfer.AC35_RELEASE.only(PAYMENT), problem(422, "FAST_REJECTED"));
     PARTICIPANTS.onCall(CrashRecoveryIT::holdTheAnswerUntilTheCrash);
 
-    startApplication("before-crash");
+    var application = TRANSFER.start("crash-recovery-before-crash");
     for (var transfer : InterruptedTransfer.values()) {
-      save(transfer.id);
+      TRANSFER.save(transfer.id);
     }
     assertThat(REACHED_THE_CRASH.await(30, TimeUnit.SECONDS)).isTrue();
-    application.destroyForcibly().waitFor();
+    application.process().destroyForcibly().waitFor();
     CRASHED.countDown();
 
     restartedAt = System.nanoTime();
-    startApplication("after-crash");
+    TRANSFER.start("crash-recovery-after-crash");
   }
 
   @AfterAll
   static void stop() {
     CRASHED.countDown();
-    if (application != null) {
-      application.destroyForcibly();
-    }
+    TRANSFER.stop();
     PARTICIPANTS.shutdown();
-    TEMPORAL.stop();
-    POSTGRES.stop();
   }
 
   @ParameterizedTest
   @EnumSource
   void ac33_ac34_ac35_transferEndsAsIfThereWereNoCrash(InterruptedTransfer transfer) {
-    await().atMost(Duration.ofSeconds(60)).until(() -> stateOf(transfer.id).endsWith("SENT"));
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .until(() -> TRANSFER.stateOf(transfer.id).endsWith("SENT"));
 
     assertThat(PARTICIPANTS.callsFor(transfer.id)).isEqualTo(transfer.calls);
-    assertThat(stateOf(transfer.id))
+    assertThat(TRANSFER.stateOf(transfer.id))
         .isEqualTo(
             transfer == InterruptedTransfer.AC35_RELEASE
                 ? "REJECTED FAST_REJECTED SENT"
@@ -153,62 +134,5 @@ class CrashRecoveryIT {
         }
       }
     }
-  }
-
-  private static List<String> command() throws IOException {
-    var command = new ArrayList<String>();
-    command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
-    command.add("-jar");
-    try (var jars = Files.newDirectoryStream(Path.of("target"), "transfer-*.jar")) {
-      command.add(jars.iterator().next().toString());
-    }
-    PARTICIPANTS.register((name, value) -> command.add("--" + name + "=" + value.get()));
-    // Bekletilen cevaplar, bütün havaleler yakalanana kadar zaman aşımına uğramasın.
-    for (var name : List.of("account", "fraud", "fast-gateway", "notification")) {
-      command.add("--participants." + name + ".response-timeout=30s");
-    }
-    command.add("--server.port=0");
-    command.add("--spring.datasource.url=" + POSTGRES.getJdbcUrl());
-    command.add("--spring.datasource.username=" + POSTGRES.getUsername());
-    command.add("--spring.datasource.password=" + POSTGRES.getPassword());
-    command.add(
-        "--spring.temporal.connection.target="
-            + TEMPORAL.getHost()
-            + ":"
-            + TEMPORAL.getMappedPort(7233));
-    return command;
-  }
-
-  private static void startApplication(String name) throws IOException {
-    var log = Path.of("target", "crash-recovery-" + name + ".log");
-    application =
-        new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();
-    await()
-        .atMost(Duration.ofSeconds(60))
-        .until(() -> Files.readString(log).contains("Started TransferApplication"));
-  }
-
-  private static void save(UUID id) {
-    jdbc.sql(
-            """
-            INSERT INTO transfer (id, idempotency_key, sender_iban, receiver_iban, amount, status,
-                                  notification_status)
-            VALUES (:id, :key, 'TR060006200000000000001001', 'TR540006400000000000002001', 100,
-                    'PENDING', 'PENDING')
-            """)
-        .param("id", id)
-        .param("key", id.toString())
-        .update();
-  }
-
-  private static String stateOf(UUID id) {
-    return jdbc.sql(
-            """
-            SELECT concat_ws(' ', status, coalesce(failure_code, '-'), notification_status)
-            FROM transfer WHERE id = :id
-            """)
-        .param("id", id)
-        .query(String.class)
-        .single();
   }
 }

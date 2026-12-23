@@ -45,7 +45,11 @@ final class FakeParticipants implements ServeEventListener {
 
   private final WireMockServer server =
       new WireMockServer(
-          WireMockConfiguration.options().dynamicPort().globalTemplating(true).extensions(this));
+          WireMockConfiguration.options()
+              .dynamicPort()
+              .containerThreads(64) // Bekletilen cevaplar diğer çağrıları tıkamasın.
+              .globalTemplating(true)
+              .extensions(this));
   private final List<Call> calls = new CopyOnWriteArrayList<>();
   private final List<Throwable> contractViolations = new CopyOnWriteArrayList<>();
   private volatile Consumer<Call> observer = call -> {};
