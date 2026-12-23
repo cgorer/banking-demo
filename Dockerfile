@@ -1,6 +1,7 @@
 # Beş servisin ortak dosyası. Derleme katmanı aynıdır, bir kez çalışır; SERVICE yalnızca
-# hangi jar'ın alınacağını seçer.
-FROM eclipse-temurin:25-jdk AS build
+# hangi jar'ın alınacağını seçer. Jar mimariden bağımsızdır; derleme bu yüzden hep makinenin kendi
+# mimarisinde yapılır, başka mimari için yalnızca son katman hazırlanır.
+FROM --platform=$BUILDPLATFORM eclipse-temurin:25-jdk AS build
 WORKDIR /src
 COPY . .
 RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -q -Dmaven.test.skip=true -pl '!e2e-tests' package

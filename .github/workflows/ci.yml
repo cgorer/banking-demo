@@ -211,9 +211,56 @@ jobs:
             e2e-tests/target/*.log
           if-no-files-found: ignore
 
+  # PR'da imaj yalnızca derlenir.
+  images:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.images != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: İmajları derle
+        env:
+          IMAGES: ${{ needs.changes.outputs.images }}
+        run: .github/scripts/images.sh "$IMAGES"
+
+  # Bir test düşerse hiçbir imaj gönderilmez.
+  publish:
+    needs: [changes, lint, test, e2e]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # main bu arada ilerlediyse latest'i yeni commit'in çalışması taşır; eskisi geri almasın.
+      - name: İmajları derle ve gönder
+        env:
+          IMAGES: ${{ needs.changes.outputs.images }}
+        run: |
+          tags=("$GITHUB_SHA")
+          newest=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$newest" = "$GITHUB_SHA" ]; then tags+=(latest); fi
+          .github/scripts/images.sh "$IMAGES" "ghcr.io/$GITHUB_REPOSITORY" "${tags[@]}"
+
   # Atlanan iş sorun değildir; düşen ya da iptal edilen iş kırmızıdır.
   ci:
-    needs: [changes, lint, test, coverage-baseline, coverage-comment, e2e]
+    needs: [changes, lint, test, coverage-baseline, coverage-comment, e2e, images, publish]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
