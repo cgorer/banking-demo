@@ -58,9 +58,9 @@ flowchart LR
     73 --> 43
 ```
 
-#1-#18, #32, #33, #58-#60 ve #62 tamamlandı. #19 bekletiliyor (`blocked`); yarım işi `feat/19-uctan-uca-hatalar` dalındadır.
+#1-#18, #32, #33, #58-#60, #62 ve #69 tamamlandı. #19 bekletiliyor (`blocked`); yarım işi `feat/19-uctan-uca-hatalar` dalındadır.
 
-**Sıradaki görev: #69.** Öncelik sırası: Aşama 8 (`oncelikli` etiketi, #69'dan #77'ye), sonra Aşama 7'nin kalanı (#61, #63, #64), sonra Aşama 6. #20, #19'u; #52 ve #53 de ikisini bekler.
+**Sıradaki görev: #70.** Öncelik sırası: Aşama 8 (`oncelikli` etiketi, #69'dan #77'ye), sonra Aşama 7'nin kalanı (#61, #63, #64), sonra Aşama 6. #20, #19'u; #52 ve #53 de ikisini bekler.
 
 **Paralel yapılabilir:** #11 bitince #12 ile #32; #16 bitince #17, #18 ve #33. #13-#16 aynı workflow kodunu değiştirdiği için sıralıdır. Aşama 8'de #69 bitince #70 ile #71, #71 bitince #73 ile #75 paraleldir; `transfer` geçişleri (#72, #74, #76) sıralıdır. Aşama 7 sıralıdır; her görev bir öncekinin kanıtına dayanır. #44 bitince #45 ve #48, #61 de bitince #47 paraleldir.
 
@@ -180,6 +180,7 @@ Geçici bir projede Java 25 ve Spring Boot 4.1.2 ile denendi (2026-12-22):
 | `jdk.httpclient.redirects.retrylimit=1` | Bağlantı koptuğunda JDK istemcisi `GET`'i kendiliğinden ikinci kez gönderdi. Bu ayarla tek istek gitti. `PUT` ve `POST` zaten tekrarlanmadı. İlk istemciden önce ayarlanmalıdır. |
 | WireMock standalone 3.13.3 | Gecikme ve bağlantı koparma Spring Boot 4.1.2 ile sorunsuz çalıştı. 4.x henüz beta. |
 | Temporal: `temporal-spring-boot-starter` 1.42.0, sunucu `temporalio/temporal:1.11.0` | Java 25 ve Spring Boot 4.1.2 ile gerçek sunucuda çalıştı. Zaman aşımı workflow'a ayrı bir hata olarak ulaşıyor, aynı kimlik ikinci kez başlatılamıyor, testte beklemeler atlanabiliyor (T 4). |
+| gRPC kod üretimi: `protobuf-maven-plugin`, ayarı üst `pom.xml`'de | `protoc` ve gRPC eklentisinin sürümlerini Spring Boot yönetir. Kaynak `contracts/`'tır; katılımcı kendi dosyasını `includes` ile seçer. Mac'te ve Linux Docker imajında denendi (#69). |
 | Testcontainers 2 + `postgres:18-alpine` + Flyway | Birlikte açıldı ve migration çalıştı. |
 
 Denenmemiş tasarım kararları:
@@ -214,7 +215,7 @@ Denenmemiş tasarım kararları:
 | Aynı dosyalarda çakışma: #59 `compose.yaml`'ı, #59 ve #63 #19'un dalındaki e2e ortamını değiştirir | Düşük | Commit edilmemiş yerel `compose.yaml` değişikliği korunur; #19'a dönülünce dal güncellenir. |
 | gRPC'nin `UNAVAILABLE` kodunun hem bağlanılamayan hem işlenip kopan istekte gelmesi | Yüksek | #70 geçişten önce gerçek ağda kanıtlar; şüphede `UNKNOWN`. FAST en son geçer (#76). |
 | #61'in ertelenmesi: `notification-db` kapalıyken ya da bozuk mesajda bildirim atlanabilir | Orta | Para etkilenmez, olay `outbox`'ta kalır. Aşama 8 biter bitmez #61 yapılır. |
-| `protoc` ve gRPC eklentisinin Mac ile Docker derlemesinde farklı davranması | Orta | #69 ikisinde de dener. |
+| `protoc` ve gRPC eklentisinin Mac ile Docker derlemesinde farklı davranması | Giderildi | #69'da ikisinde de derlendi. |
 
 ## Açık sorular
 

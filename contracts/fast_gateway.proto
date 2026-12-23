@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+// Karşı banka (simülatör). Kabul edilen ödeme geri alınamaz; iptal metodu yoktur.
+// Simülatör ayarı REST'tedir (fast-gateway.yaml).
+//
+// Cevap hiç gelmeyebilir. O durumda sonuç GetPayment ile sorulur.
+//
+// İş sonucu, ret dahil, OK cevabının içindedir. gRPC hata kodu yalnızca iş yapılamadığında döner ve
+// google.rpc.ErrorInfo taşır (domain: "bank.fastgateway"). Ayrıntı taşımayan hata servisten gelmiş
+// sayılmaz, sonucu belirsizdir.
+//
+//   INVALID_ARGUMENT     INVALID_REQUEST          İstek sözleşmeye uymuyor, hiçbir şey kaydedilmedi
+//   FAILED_PRECONDITION  IDEMPOTENCY_CONFLICT     Aynı kimlik farklı içerikle geldi, kayıt değişmedi
+//   UNAVAILABLE          TEMPORARILY_UNAVAILABLE  İstek hiç işlenmedi, güvenle tekrar denenebilir
+//
+// Alan numarası değiştirilmez; silinen numara reserved yapılır.
+package bank.fastgateway.v1;
+
+option java_multiple_files = true;
+option java_package = "com.bank.fastgateway.v1";
+
+service PaymentService {
+  // Karar saklanır ve aynı isteğe aynen tekrarlanır; reddedilen ödeme sonradan kabul edilmez.
+  rpc SendPayment(SendPaymentRequest) returns (SendPaymentResponse);
+
+  // Saklanan kararı döner, yeni karar vermez.
+  rpc GetPayment(GetPaymentRequest) returns (GetPaymentResponse);
+}
+
+message SendPaymentRequest {
+  // UUID. Aynı zamanda idempotency anahtarıdır.
+  string transfer_id = 1;
+  // Türkiye IBAN'ı, 26 karakter.
+  string sender_iban = 2;
+  string receiver_iban = 3;
+  // Sıfırdan büyük TRY tutarı, tam iki ondalıkla: "1250.00".
+  string amount = 4;
+}
+
+// Boş "result" ve UNSPECIFIED ret geçerli sonuç değildir; çağıran belirsiz sayar.
+message SendPaymentResponse {
+  oneof result {
+    PaymentAccepted accepted = 1;
+    PaymentRejection rejection = 2;
+  }
+}
+
+message GetPaymentRequest {
+  string transfer_id = 1;
+}
+
+// Boş "result" ve UNSPECIFIED ret geçerli sonuç değildir; çağıran belirsiz sayar.
+message GetPaymentResponse {
+  oneof result {
+    PaymentAccepted accepted = 1;
+    PaymentRejection rejection = 2;
+    NotFound not_found = 3;
+  }
+
+  // Ödeme şu an kayıtlı değil. Yoldaki bir istek sonradan ulaşabileceği için ödemenin
+  // yapılmayacağının kanıtı değildir.
+  message NotFound {}
+}
+
+message PaymentAccepted {}
+
+enum PaymentRejection {
+  PAYMENT_REJECTION_UNSPECIFIED = 0;
+  RECEIVER_ACCOUNT_CLOSED = 1;
+  FAST_REJECTED = 2;
+}

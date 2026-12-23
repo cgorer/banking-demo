@@ -1,0 +1,86 @@
+syntax = "proto3";
+
+// Bakiye blokesi. Hesap sorgusu REST'tedir (account.yaml).
+//
+// İş sonucu, ret dahil, OK cevabının içindedir. gRPC hata kodu yalnızca iş yapılamadığında döner ve
+// google.rpc.ErrorInfo taşır (domain: "bank.account"). Ayrıntı taşımayan hata servisten gelmiş
+// sayılmaz, sonucu belirsizdir.
+//
+//   INVALID_ARGUMENT     INVALID_REQUEST          İstek sözleşmeye uymuyor, hiçbir şey kaydedilmedi
+//   FAILED_PRECONDITION  aşağıda, metotlarda
+//   NOT_FOUND            aşağıda, metotlarda
+//   UNAVAILABLE          TEMPORARILY_UNAVAILABLE  İstek hiç işlenmedi, güvenle tekrar denenebilir
+//
+// Alan numarası değiştirilmez; silinen numara reserved yapılır.
+package bank.account.v1;
+
+option java_multiple_files = true;
+option java_package = "com.bank.account.v1";
+
+service HoldService {
+  // Tutarı bloke eder. Tekrarı ikinci bloke oluşturmaz; ret saklanır ve aynen tekrarlanır.
+  // Blokesi kesinleşmiş havalede de "placed" döner.
+  //
+  // FAILED_PRECONDITION: IDEMPOTENCY_CONFLICT (aynı kimlik, farklı içerik), HOLD_ALREADY_RELEASED.
+  rpc PlaceHold(PlaceHoldRequest) returns (PlaceHoldResponse);
+
+  // Blokeyi kesinleştirir, para hesaptan düşer. Tekrarında para ikinci kez düşmez.
+  //
+  // NOT_FOUND: HOLD_NOT_FOUND. FAILED_PRECONDITION: HOLD_ALREADY_RELEASED, HOLD_REJECTED.
+  rpc CaptureHold(CaptureHoldRequest) returns (CaptureHoldResponse);
+
+  // Blokeyi kaldırır (telafi). Bloke hiç konmamış ya da reddedilmişse de "released" döner; sonradan
+  // ulaşan gecikmiş bloke isteği para bloke edemez.
+  //
+  // FAILED_PRECONDITION: HOLD_ALREADY_CAPTURED.
+  rpc ReleaseHold(ReleaseHoldRequest) returns (ReleaseHoldResponse);
+}
+
+message PlaceHoldRequest {
+  // UUID. Aynı zamanda idempotency anahtarıdır.
+  string transfer_id = 1;
+  // Türkiye IBAN'ı, 26 karakter.
+  string iban = 2;
+  // Sıfırdan büyük TRY tutarı, tam iki ondalıkla: "1250.00".
+  string amount = 3;
+}
+
+// Boş "result" ve UNSPECIFIED ret geçerli sonuç değildir; çağıran belirsiz sayar.
+message PlaceHoldResponse {
+  oneof result {
+    Placed placed = 1;
+    Rejection rejection = 2;
+  }
+
+  message Placed {}
+
+  enum Rejection {
+    REJECTION_UNSPECIFIED = 0;
+    INSUFFICIENT_FUNDS = 1;
+    ACCOUNT_NOT_FOUND = 2;
+  }
+}
+
+message CaptureHoldRequest {
+  string transfer_id = 1;
+}
+
+message CaptureHoldResponse {
+  oneof result {
+    Captured captured = 1;
+  }
+
+  message Captured {}
+}
+
+message ReleaseHoldRequest {
+  string transfer_id = 1;
+}
+
+message ReleaseHoldResponse {
+  oneof result {
+    Released released = 1;
+  }
+
+  message Released {}
+}
