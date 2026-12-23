@@ -7,6 +7,7 @@ import com.bank.notification.domain.Notification;
 import com.bank.notification.domain.Outcome;
 import com.bank.notification.domain.TransferResult;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.time.Instant;
 import java.util.UUID;
 
 /** Sözleşmesi {@code contracts/transfer-events.schema.json}; tanınmayan alanlar yok sayılır. */
@@ -16,12 +17,17 @@ record TransferFinished(
     Iban receiverIban,
     Amount amount,
     Outcome outcome,
-    @JsonProperty(required = true) FailureCode failureCode) {
+    @JsonProperty(required = true) FailureCode failureCode,
+    Instant occurredAt) {
 
   TransferFinished {
-    if (transferId == null || senderIban == null || receiverIban == null || amount == null) {
+    if (transferId == null
+        || senderIban == null
+        || receiverIban == null
+        || amount == null
+        || occurredAt == null) {
       throw new IllegalArgumentException(
-          "transferId, senderIban, receiverIban ve amount zorunludur");
+          "transferId, senderIban, receiverIban, amount ve occurredAt zorunludur");
     }
   }
 
