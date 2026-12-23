@@ -3,9 +3,11 @@ package com.bank.fraud;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import io.grpc.Status;
 import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.grpc.test.autoconfigure.LocalGrpcServerPort;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -25,6 +27,7 @@ class DatabaseDownIT {
   private static final String RECEIVER = "TR540006400000000000002001";
 
   @LocalServerPort int port;
+  @LocalGrpcServerPort int grpcPort;
 
   @Test
   void answersTemporarilyUnavailableBeforeTheCallerTimesOut() throws Exception {
@@ -41,6 +44,16 @@ class DatabaseDownIT {
     assertThat(response.status()).isEqualTo(503);
     assertThat(response.json("/code")).isEqualTo("TEMPORARILY_UNAVAILABLE");
     assertThat(elapsed).isLessThan(Duration.ofSeconds(2));
+
+    try (var grpc = new FraudGrpcClient(grpcPort)) {
+      startedAt = System.nanoTime();
+      var failure =
+          FraudGrpcClient.failureOf(() -> grpc.check(UUID.randomUUID(), RECEIVER, "100.00"));
+      elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
+
+      assertThat(failure).matches(f -> f.is(Status.Code.UNAVAILABLE, "TEMPORARILY_UNAVAILABLE"));
+      assertThat(elapsed).isLessThan(Duration.ofSeconds(2));
+    }
   }
 
   /** Konteyner durdurulmaz: boşa çıkan portu başka bir testin veritabanı alabilir. */

@@ -37,6 +37,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://fraud-db:5432/fraud
     ports:
       - "127.0.0.1:8282:8282"
+      - "127.0.0.1:9282:9282"
     depends_on:
       fraud-db:
         condition: service_healthy
