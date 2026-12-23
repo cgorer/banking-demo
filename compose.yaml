@@ -21,6 +21,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://account-db:5432/account
     ports:
       - "127.0.0.1:8182:8182"
+      - "127.0.0.1:9182:9182"
     depends_on:
       account-db:
         condition: service_healthy
