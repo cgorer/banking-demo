@@ -59,7 +59,7 @@ class WorkflowReplayTest {
 
   @ParameterizedTest
   @MethodSource("histories")
-  void ac43_recordedTransferCanBeReplayed(Path history) {
+  void ac43_ac68_recordedTransferCanBeReplayed(Path history) {
     assertThatCode(() -> replay(history, TransferWorkflowImpl.class)).doesNotThrowAnyException();
   }
 

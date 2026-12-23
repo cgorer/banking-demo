@@ -1,7 +1,7 @@
 # Spec Değişikliği: Saga'yı Temporal ile yürütmek
 
-Durum: **onaylandı** (2026-12-22)
-Ana spec: `SPEC.md` (V1). Burada yazmayan her şey orada olduğu gibi geçerlidir.
+Durum: **uygulandı** (2026-12-23)
+Ana spec: `SPEC.md`; oradaki 1-17 bu değişikliğe göre güncellendi. Bildirim adımı sonradan kalktı (`SPEC.md` 18), servisler arası REST gRPC oldu (`SPEC.md` 19); bu dosyadaki HTTP ve bildirim ifadeleri o bölümlere göre okunur.
 
 ## 1. Amaç
 
@@ -16,7 +16,7 @@ Saga'nın adım sırası, tekrar denemeleri, beklemeleri ve çökmeden sonra dev
 - `contracts/` altındaki beş sözleşme ve diğer dört servis
 - Servisler arası REST. Temporal'ı yalnızca `transfer` bilir; katılımcılar Temporal worker'ı olmaz.
 
-## 2. Bugünkü durum
+## 2. Değişiklikten önce
 
 - `main`'de: `POST /transfers`, `GET /transfers/{id}`, katılımcı istemcileri ve `CallOutcome` (#9, #10). V1 migration'ında `saga` tablosu var.
 - PR #31'de (#11, merge edilmedi): kendi yazdığımız saga işçisi, `saga_attempt` tablosu, mutlu yol testi.
@@ -52,7 +52,6 @@ Aynı havale iki kez başlatılmaya çalışılırsa Temporal ikinciyi reddeder;
 | FAST gönder | 8 sn | 2, 4, 8, 16 sn | 5; sayımı workflow yapar | Release → `FAILED` |
 | FAST sonucunu öğren | 15 sn | 2 sn'den ikiye katlanır, en çok 5 dk | Sınırsız | Vazgeçilmez |
 | Capture, release | 5 sn | 2 sn'den ikiye katlanır, en çok 5 dk | Sınırsız | Vazgeçilmez |
-| Bildirim | 5 sn | 1 sn'den ikiye katlanır, en çok 5 dk | 10 | `notificationStatus=FAILED` |
 | `transfer` tablosunu güncelleme | 5 sn | 1 sn'den ikiye katlanır, en çok 1 dk | Sınırsız | Vazgeçilmez |
 
 - **Deneme süresi**, activity'nin toplam süresidir (start-to-close) ve HTTP sürelerinden uzundur. Uygulama çökerse Temporal bunu bu süre dolunca anlar.
