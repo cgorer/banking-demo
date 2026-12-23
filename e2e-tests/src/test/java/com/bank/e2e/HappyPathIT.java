@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -57,6 +59,24 @@ class HappyPathIT {
         .containsExactly("1");
     assertBalance(sender, "900.00");
     assertThat(paymentsFrom(sender)).isEqualTo("1");
+  }
+
+  /** Aynı DNS adının arkasında iki {@code account} örneği var; ikisi de iş yapmalı. */
+  @Test
+  void ac66_callsAreSpreadOverBothAccountInstances() {
+    var sender = bank.openAccount("1000.00");
+    var ids = new ArrayList<String>();
+    for (var i = 0; i < 3; i++) {
+      var created =
+          bank.transfer.createTransfer(UUID.randomUUID().toString(), sender, RECEIVER, "100.00");
+      ids.add(created.json("/transferId"));
+      awaitCompleted(ids.getLast());
+    }
+
+    assertBalance(sender, "700.00");
+    for (var logs : List.of(bank.account.logs(), bank.secondAccount.getLogs())) {
+      assertThat(ids).anySatisfy(id -> assertThat(logs).contains("[" + id + "]"));
+    }
   }
 
   private void awaitCompleted(String transferId) {

@@ -1,38 +1,53 @@
 package com.bank.transfer.client;
 
+import com.bank.account.v1.CaptureHoldRequest;
+import com.bank.account.v1.HoldServiceGrpc;
+import com.bank.account.v1.PlaceHoldRequest;
+import com.bank.account.v1.ReleaseHoldRequest;
+import com.bank.transfer.client.CallOutcome.Success;
 import com.bank.transfer.domain.TransferOrder;
-import java.util.Set;
 import java.util.UUID;
 
 public class AccountClient {
 
-  private final ParticipantHttp http;
+  private final ParticipantGrpc grpc;
 
-  AccountClient(ParticipantHttp http) {
-    this.http = http;
+  AccountClient(ParticipantGrpc grpc) {
+    this.grpc = grpc;
   }
 
   public CallOutcome hold(UUID transferId, TransferOrder order) {
-    return http.put(
-        "/holds/{transferId}",
+    var request =
+        PlaceHoldRequest.newBuilder()
+            .setTransferId(transferId.toString())
+            .setIban(order.senderIban().value())
+            .setAmount(order.amount().toString())
+            .build();
+    return grpc.call(
         transferId,
-        new HoldRequest(order.senderIban().value(), order.amount().toString()),
-        answer -> Set.of("HELD", "CAPTURED").contains(answer.text("state")));
+        HoldServiceGrpc.getPlaceHoldMethod(),
+        request,
+        answer ->
+            switch (answer.getResultCase()) {
+              case PLACED -> new Success();
+              case REJECTION -> GrpcOutcomeClassifier.classifyRejection(answer.getRejection());
+              case RESULT_NOT_SET -> GrpcOutcomeClassifier.noResult();
+            });
   }
 
   public CallOutcome capture(UUID transferId) {
-    return http.post(
-        "/holds/{transferId}/capture",
+    return grpc.call(
         transferId,
-        answer -> answer.text("state").equals("CAPTURED"));
+        HoldServiceGrpc.getCaptureHoldMethod(),
+        CaptureHoldRequest.newBuilder().setTransferId(transferId.toString()).build(),
+        answer -> answer.hasCaptured() ? new Success() : GrpcOutcomeClassifier.noResult());
   }
 
   public CallOutcome release(UUID transferId) {
-    return http.post(
-        "/holds/{transferId}/release",
+    return grpc.call(
         transferId,
-        answer -> Set.of("RELEASED", "REJECTED").contains(answer.text("state")));
+        HoldServiceGrpc.getReleaseHoldMethod(),
+        ReleaseHoldRequest.newBuilder().setTransferId(transferId.toString()).build(),
+        answer -> answer.hasReleased() ? new Success() : GrpcOutcomeClassifier.noResult());
   }
-
-  private record HoldRequest(String iban, String amount) {}
 }

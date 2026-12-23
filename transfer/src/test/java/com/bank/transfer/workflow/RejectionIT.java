@@ -4,12 +4,13 @@ import static com.bank.transfer.workflow.FakeParticipants.FRAUD_CHECK;
 import static com.bank.transfer.workflow.FakeParticipants.HOLD;
 import static com.bank.transfer.workflow.FakeParticipants.PAYMENT;
 import static com.bank.transfer.workflow.FakeParticipants.RELEASE;
-import static com.bank.transfer.workflow.FakeParticipants.fraudFails;
-import static com.bank.transfer.workflow.FakeParticipants.fraudRejects;
+import static com.bank.transfer.workflow.FakeParticipants.fails;
 import static com.bank.transfer.workflow.FakeParticipants.problem;
+import static com.bank.transfer.workflow.FakeParticipants.rejects;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.bank.fraud.v1.CheckTransferResponse.Rejection;
+import com.bank.account.v1.PlaceHoldResponse;
+import com.bank.fraud.v1.CheckTransferResponse;
 import io.grpc.Status;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import java.util.UUID;
@@ -17,17 +18,17 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 /** Kesin retler (SPEC 4.2). Bütün ret kodları {@link TransferWorkflowTest} içindedir. */
 class RejectionIT extends WorkflowScenario {
 
   @ParameterizedTest
   @EnumSource(
-      value = Rejection.class,
+      value = CheckTransferResponse.Rejection.class,
       names = {"FRAUD_LIMIT_EXCEEDED", "FRAUD_BLACKLISTED"})
-  void ac03_ac04_fraudRejectionEndsTheTransferBeforeTheHold(Rejection rejection) {
-    PARTICIPANTS.answerFraud(fraudRejects(rejection));
+  void ac03_ac04_fraudRejectionEndsTheTransferBeforeTheHold(
+      CheckTransferResponse.Rejection rejection) {
+    PARTICIPANTS.answer(FRAUD_CHECK, rejects(rejection));
 
     var id = runToCompletion();
 
@@ -36,14 +37,17 @@ class RejectionIT extends WorkflowScenario {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"INSUFFICIENT_FUNDS", "ACCOUNT_NOT_FOUND"})
-  void ac05_ac06_accountRejectionEndsTheTransferWithoutPaymentOrRelease(String code) {
-    PARTICIPANTS.answer(HOLD, problem(422, code));
+  @EnumSource(
+      value = PlaceHoldResponse.Rejection.class,
+      names = {"INSUFFICIENT_FUNDS", "ACCOUNT_NOT_FOUND"})
+  void ac05_ac06_accountRejectionEndsTheTransferWithoutPaymentOrRelease(
+      PlaceHoldResponse.Rejection rejection) {
+    PARTICIPANTS.answer(HOLD, rejects(rejection));
 
     var id = runToCompletion();
 
     assertThat(PARTICIPANTS.callsFor(id)).containsExactly(FRAUD_CHECK, HOLD);
-    assertEnded(id, "REJECTED", code);
+    assertEnded(id, "REJECTED", rejection.name());
   }
 
   @Test
@@ -68,7 +72,7 @@ class RejectionIT extends WorkflowScenario {
 
   @Test
   void unexpectedFraudAnswerFailsTheTransfer() {
-    PARTICIPANTS.answerFraud(fraudFails(Status.Code.INVALID_ARGUMENT, "INVALID_REQUEST"));
+    PARTICIPANTS.answer(FRAUD_CHECK, fails(Status.Code.INVALID_ARGUMENT, "INVALID_REQUEST"));
 
     var id = runToCompletion();
 
@@ -78,7 +82,7 @@ class RejectionIT extends WorkflowScenario {
 
   @Test
   void unexpectedHoldAnswerReleasesAndFailsTheTransfer() {
-    PARTICIPANTS.answer(HOLD, problem(400, "INVALID_REQUEST"));
+    PARTICIPANTS.answer(HOLD, fails(Status.Code.INVALID_ARGUMENT, "INVALID_REQUEST"));
 
     var id = runToCompletion();
 

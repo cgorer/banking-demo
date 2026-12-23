@@ -5,10 +5,19 @@ import static com.github.tomakehurst.wiremock.client.WireMock.request;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.bank.account.v1.CaptureHoldRequest;
+import com.bank.account.v1.CaptureHoldResponse;
+import com.bank.account.v1.CaptureHoldResponse.Captured;
+import com.bank.account.v1.HoldServiceGrpc;
+import com.bank.account.v1.PlaceHoldRequest;
+import com.bank.account.v1.PlaceHoldResponse;
+import com.bank.account.v1.PlaceHoldResponse.Placed;
+import com.bank.account.v1.ReleaseHoldRequest;
+import com.bank.account.v1.ReleaseHoldResponse;
+import com.bank.account.v1.ReleaseHoldResponse.Released;
 import com.bank.fraud.v1.CheckTransferRequest;
 import com.bank.fraud.v1.CheckTransferResponse;
 import com.bank.fraud.v1.CheckTransferResponse.Approved;
-import com.bank.fraud.v1.CheckTransferResponse.Rejection;
 import com.bank.fraud.v1.FraudServiceGrpc;
 import com.bank.transfer.OpenApiContract;
 import com.bank.transfer.client.FakeGrpcServer;
@@ -26,30 +35,30 @@ import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import org.springframework.test.context.DynamicPropertyRegistry;
 
 /**
- * Üç katılımcının yerine geçer: {@code fraud} gRPC, diğerleri tek WireMock sunucusu. REST istek ve
- * cevaplarını sözleşmeyle doğrular (AC-38); gRPC'nin biçimini üretilen kod korur.
+ * Üç katılımcının yerine geçer: {@code fraud} ve {@code account} gRPC, karşı banka WireMock
+ * sunucusudur. REST istek ve cevaplarını sözleşmeyle doğrular (AC-38); gRPC'nin biçimini üretilen
+ * kod korur.
  */
 final class FakeParticipants implements ServeEventListener {
 
   static final String FRAUD_CHECK = "FraudService/CheckTransfer";
-  static final String HOLD = "PUT /holds/{transferId}";
+  static final String HOLD = "HoldService/PlaceHold";
   static final String PAYMENT = "PUT /payments/{transferId}";
   static final String QUERY = "GET /payments/{transferId}";
-  static final String CAPTURE = "POST /holds/{transferId}/capture";
-  static final String RELEASE = "POST /holds/{transferId}/release";
+  static final String CAPTURE = "HoldService/CaptureHold";
+  static final String RELEASE = "HoldService/ReleaseHold";
 
   private static final String OUTSIDE_CONTRACT = "X-Outside-Contract";
   private static final String UUID_PATTERN = "[0-9a-f-]{36}";
   private static final Map<String, OpenApiContract> CONTRACTS =
-      Map.of(
-          "holds", OpenApiContract.load("account"),
-          "payments", OpenApiContract.load("fast-gateway"));
+      Map.of("payments", OpenApiContract.load("fast-gateway"));
 
   private final WireMockServer server =
       new WireMockServer(
@@ -59,40 +68,34 @@ final class FakeParticipants implements ServeEventListener {
               .globalTemplating(true)
               .extensions(this));
   private final FakeGrpcServer fraud = new FakeGrpcServer(new FakeFraud());
-  private final Queue<FraudAnswer> firstFraudAnswers = new ConcurrentLinkedQueue<>();
-  private volatile FraudAnswer fraudAnswer = APPROVED;
+  private final FakeGrpcServer account = new FakeGrpcServer(new FakeHolds());
+  private final Map<String, GrpcAnswer<?>> grpcAnswers = new ConcurrentHashMap<>();
+  private final Map<String, Queue<GrpcAnswer<?>>> firstGrpcAnswers = new ConcurrentHashMap<>();
   private final List<Call> calls = new CopyOnWriteArrayList<>();
   private final List<Throwable> contractViolations = new CopyOnWriteArrayList<>();
   private volatile Consumer<Call> observer = call -> {};
 
-  static final FraudAnswer APPROVED =
-      call -> {
-        call.onNext(
-            CheckTransferResponse.newBuilder().setApproved(Approved.getDefaultInstance()).build());
-        call.onCompleted();
-      };
-
-  /** Fraud'un bir çağrıya verdiği cevap. */
-  interface FraudAnswer {
-    void to(StreamObserver<CheckTransferResponse> call);
+  /** gRPC ile çağrılan katılımcının bir çağrıya verdiği cevap. */
+  interface GrpcAnswer<R> {
+    void to(StreamObserver<R> call, FakeGrpcServer server, String errorDomain);
   }
 
   /**
-   * @param operation {@code PUT /holds/{transferId}} gibi
+   * @param operation {@code PUT /payments/{transferId}} ya da {@code HoldService/PlaceHold} gibi
    */
   record Call(String operation, UUID transferId, String body) {}
 
   void register(DynamicPropertyRegistry registry) {
     server.start();
-    for (var name : List.of("account", "fast-gateway")) {
-      registry.add("participants." + name + ".base-url", server::baseUrl);
-    }
+    registry.add("participants.fast-gateway.base-url", server::baseUrl);
+    registry.add("spring.grpc.client.channel.account.target", account::target);
     registry.add("spring.grpc.client.channel.fraud.target", fraud::target);
   }
 
   void shutdown() {
     server.stop();
     fraud.close();
+    account.close();
   }
 
   /** Her katılımcı her çağrıya olumlu cevap verir. */
@@ -101,33 +104,58 @@ final class FakeParticipants implements ServeEventListener {
     calls.clear();
     contractViolations.clear();
     observer = call -> {};
-    firstFraudAnswers.clear();
-    fraudAnswer = APPROVED;
-    answer(HOLD, success("state", "HELD"));
+    firstGrpcAnswers.clear();
+    answer(
+        FRAUD_CHECK,
+        replies(
+            CheckTransferResponse.newBuilder().setApproved(Approved.getDefaultInstance()).build()));
+    answer(
+        HOLD,
+        replies(PlaceHoldResponse.newBuilder().setPlaced(Placed.getDefaultInstance()).build()));
+    answer(
+        CAPTURE,
+        replies(
+            CaptureHoldResponse.newBuilder().setCaptured(Captured.getDefaultInstance()).build()));
+    answer(
+        RELEASE,
+        replies(
+            ReleaseHoldResponse.newBuilder().setReleased(Released.getDefaultInstance()).build()));
     answer(PAYMENT, success("status", "ACCEPTED"));
     answer(QUERY, problem(404, "PAYMENT_NOT_FOUND"));
-    answer(CAPTURE, success("state", "CAPTURED"));
-    answer(RELEASE, success("state", "RELEASED"));
   }
 
-  void answerFraud(FraudAnswer answer) {
-    fraudAnswer = answer;
+  void answer(String operation, GrpcAnswer<?> answer) {
+    grpcAnswers.put(operation, answer);
   }
 
   /** İlk çağrılara sırayla bu cevaplar, sonrakilere önceden ayarlanmış cevap verilir. */
-  void answerFraudFirst(FraudAnswer... answers) {
-    firstFraudAnswers.addAll(List.of(answers));
+  void answerFirst(String operation, GrpcAnswer<?>... answers) {
+    firstGrpcAnswers.put(operation, new ConcurrentLinkedQueue<>(List.of(answers)));
   }
 
-  static FraudAnswer fraudRejects(Rejection rejection) {
-    return call -> {
-      call.onNext(CheckTransferResponse.newBuilder().setRejection(rejection).build());
+  static <R> GrpcAnswer<R> replies(R answer) {
+    return (call, server, errorDomain) -> {
+      call.onNext(answer);
       call.onCompleted();
     };
   }
 
-  static FraudAnswer fraudFails(Status.Code code, String reason) {
-    return call -> call.onError(FakeGrpcServer.error(code, "bank.fraud", reason));
+  static GrpcAnswer<?> rejects(CheckTransferResponse.Rejection rejection) {
+    return replies(CheckTransferResponse.newBuilder().setRejection(rejection).build());
+  }
+
+  static GrpcAnswer<?> rejects(PlaceHoldResponse.Rejection rejection) {
+    return replies(PlaceHoldResponse.newBuilder().setRejection(rejection).build());
+  }
+
+  static GrpcAnswer<?> fails(Status.Code code, String reason) {
+    return (call, server, errorDomain) ->
+        call.onError(FakeGrpcServer.error(code, errorDomain, reason));
+  }
+
+  /** Katılımcı isteği işler, cevabı gönderemeden bağlantı kopar. */
+  static GrpcAnswer<?> losesTheAnswer() {
+    return (call, server, errorDomain) -> server.breakConnections(true);
   }
 
   void answer(String operation, ResponseDefinitionBuilder answer) {
@@ -218,18 +246,49 @@ final class FakeParticipants implements ServeEventListener {
     }
   }
 
+  @SuppressWarnings("unchecked") // Cevabın türünü, ayarlandığı işlem belirler.
+  private <R> void respond(
+      String operation,
+      String transferId,
+      Object request,
+      StreamObserver<R> response,
+      FakeGrpcServer server,
+      String errorDomain) {
+    // Çağıran ölmüşse geç kalan cevap hata sayılmaz.
+    ((ServerCallStreamObserver<R>) response).setOnCancelHandler(() -> {});
+    var call = new Call(operation, UUID.fromString(transferId), request.toString());
+    calls.add(call);
+    var queued = firstGrpcAnswers.get(operation);
+    var first = queued == null ? null : queued.poll();
+    observer.accept(call);
+    var answer = (GrpcAnswer<R>) (first == null ? grpcAnswers.get(operation) : first);
+    answer.to(response, server, errorDomain);
+  }
+
   private final class FakeFraud extends FraudServiceGrpc.FraudServiceImplBase {
     @Override
     public void checkTransfer(
         CheckTransferRequest request, StreamObserver<CheckTransferResponse> response) {
-      // Çağıran ölmüşse geç kalan cevap hata sayılmaz.
-      ((ServerCallStreamObserver<CheckTransferResponse>) response).setOnCancelHandler(() -> {});
-      var call =
-          new Call(FRAUD_CHECK, UUID.fromString(request.getTransferId()), request.toString());
-      calls.add(call);
-      var first = firstFraudAnswers.poll();
-      observer.accept(call);
-      (first == null ? fraudAnswer : first).to(response);
+      respond(FRAUD_CHECK, request.getTransferId(), request, response, fraud, "bank.fraud");
+    }
+  }
+
+  private final class FakeHolds extends HoldServiceGrpc.HoldServiceImplBase {
+    @Override
+    public void placeHold(PlaceHoldRequest request, StreamObserver<PlaceHoldResponse> response) {
+      respond(HOLD, request.getTransferId(), request, response, account, "bank.account");
+    }
+
+    @Override
+    public void captureHold(
+        CaptureHoldRequest request, StreamObserver<CaptureHoldResponse> response) {
+      respond(CAPTURE, request.getTransferId(), request, response, account, "bank.account");
+    }
+
+    @Override
+    public void releaseHold(
+        ReleaseHoldRequest request, StreamObserver<ReleaseHoldResponse> response) {
+      respond(RELEASE, request.getTransferId(), request, response, account, "bank.account");
     }
   }
 }

@@ -55,7 +55,6 @@ class ParticipantClientIT {
           new Iban("TR540006400000000000002001"),
           Amount.parse("100"));
 
-  @Autowired AccountClient account;
   @Autowired FastGatewayClient fast;
 
   private final UUID id = UUID.randomUUID();
@@ -81,45 +80,6 @@ class ParticipantClientIT {
   }
 
   // --- Sözleşme: her işlemin isteği ve cevapları ---
-
-  @Test
-  void ac38_hold() {
-    var op = new Operation("account", "PUT", "/holds/{transferId}");
-
-    op.answers(200, body("state", "HELD"));
-    assertThat(account.hold(id, ORDER)).isEqualTo(new Success());
-    op.assertSentRequest("{\"iban\":\"TR060006200000000000001001\",\"amount\":\"100.00\"}");
-
-    op.rejects(422, "INSUFFICIENT_FUNDS");
-    assertThat(account.hold(id, ORDER)).isEqualTo(new Rejected(422, "INSUFFICIENT_FUNDS"));
-    op.rejects(409, "HOLD_ALREADY_RELEASED");
-    assertThat(account.hold(id, ORDER)).isEqualTo(new Rejected(409, "HOLD_ALREADY_RELEASED"));
-  }
-
-  @Test
-  void ac38_capture() {
-    var op = new Operation("account", "POST", "/holds/{transferId}/capture");
-
-    op.answers(200, body("state", "CAPTURED"));
-    assertThat(account.capture(id)).isEqualTo(new Success());
-    op.assertSentRequest("");
-
-    op.rejects(409, "HOLD_ALREADY_RELEASED");
-    assertThat(account.capture(id)).isEqualTo(new Rejected(409, "HOLD_ALREADY_RELEASED"));
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = {"RELEASED", "REJECTED"})
-  void ac38_release(String state) {
-    var op = new Operation("account", "POST", "/holds/{transferId}/release");
-
-    op.answers(200, body("state", state));
-    assertThat(account.release(id)).isEqualTo(new Success());
-    op.assertSentRequest("");
-
-    op.rejects(409, "HOLD_ALREADY_CAPTURED");
-    assertThat(account.release(id)).isEqualTo(new Rejected(409, "HOLD_ALREADY_CAPTURED"));
-  }
 
   @Test
   void ac38_payment() {
@@ -286,8 +246,7 @@ class ParticipantClientIT {
   @Test
   void brokenConnectionIsNeverRetriedBehindOurBack() {
     var faults = List.of(Fault.CONNECTION_RESET_BY_PEER, Fault.EMPTY_RESPONSE);
-    List<Supplier<Object>> calls =
-        List.of(() -> fast.query(id), () -> fast.send(id, ORDER), () -> account.capture(id));
+    List<Supplier<Object>> calls = List.of(() -> fast.query(id), () -> fast.send(id, ORDER));
 
     for (var fault : faults) {
       for (var call : calls) {

@@ -6,6 +6,7 @@ import static com.bank.transfer.workflow.FakeParticipants.HOLD;
 import static com.bank.transfer.workflow.FakeParticipants.PAYMENT;
 import static com.bank.transfer.workflow.FakeParticipants.QUERY;
 import static com.bank.transfer.workflow.FakeParticipants.RELEASE;
+import static com.bank.transfer.workflow.FakeParticipants.losesTheAnswer;
 import static com.bank.transfer.workflow.FakeParticipants.outsideContract;
 import static com.bank.transfer.workflow.FakeParticipants.problem;
 import static com.bank.transfer.workflow.FakeParticipants.success;
@@ -45,7 +46,7 @@ class UncertainPaymentIT extends WorkflowScenario {
 
   @Test
   void ac13_holdIsRequestedAgainWhenItsAnswerIsLost() {
-    PARTICIPANTS.answerFirst(HOLD, NO_ANSWER);
+    PARTICIPANTS.answerFirst(HOLD, losesTheAnswer());
 
     var id = runToCompletion();
 
