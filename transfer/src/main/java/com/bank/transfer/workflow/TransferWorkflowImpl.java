@@ -70,8 +70,7 @@ public class TransferWorkflowImpl implements TransferWorkflow {
     if (!capture.succeeded()) {
       throw needsReview("Capture", capture);
     }
-    transferRecord.complete(transferId);
-    notifyCustomer(transferId);
+    finish(transferId, () -> transferRecord.complete(transferId));
   }
 
   /** Bu ve sonraki iki adım, havale sürüyorsa boş döner. Dolu dönerse geride bloke kalmamıştır. */
@@ -195,15 +194,31 @@ public class TransferWorkflowImpl implements TransferWorkflow {
   }
 
   private void finishUnsuccessfully(UUID transferId, Refusal refusal) {
-    if (refusal.status() == TransferStatus.REJECTED) {
-      transferRecord.reject(transferId, refusal.code());
-    } else {
-      transferRecord.fail(transferId, refusal.code());
-    }
-    notifyCustomer(transferId);
+    finish(
+        transferId,
+        () -> {
+          if (refusal.status() == TransferStatus.REJECTED) {
+            transferRecord.reject(transferId, refusal.code());
+          } else {
+            transferRecord.fail(transferId, refusal.code());
+          }
+        });
   }
 
-  /** Bildirim havalenin sonucunu değiştirmez; gönderilemezse bırakılır. */
+  /**
+   * Son adım sonucun yazılmasıdır; bildirim, onunla birlikte yazılan olaydan doğar (SPEC 18.3.6).
+   * Sonucu eski kodla yazılmış havale ise geçmişindeki bildirim adımlarıyla biter. Sürüm bu yüzden
+   * sonuçtan önce sorulur.
+   */
+  private void finish(UUID transferId, Runnable recordOutcome) {
+    var version = Workflow.getVersion("bildirim-olaydan", Workflow.DEFAULT_VERSION, 1);
+    recordOutcome.run();
+    if (version == Workflow.DEFAULT_VERSION) {
+      notifyCustomer(transferId);
+    }
+  }
+
+  /** Yalnızca eski havaleler için. */
   private void notifyCustomer(UUID transferId) {
     boolean notified;
     try {

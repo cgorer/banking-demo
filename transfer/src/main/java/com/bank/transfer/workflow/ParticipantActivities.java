@@ -16,5 +16,9 @@ public interface ParticipantActivities {
   /** Blokeyi kaldırır; tek telafi budur. */
   StepResult releaseHold(UUID transferId);
 
+  /**
+   * Yalnızca eski kodla sonuçlanmış havalelerde çalışır: bildirim olayı eksikse {@code outbox}'a
+   * yazar (SPEC 18.3.6). Yeni havalenin olayı sonucuyla birlikte yazılır.
+   */
   StepResult notifyCustomer(UUID transferId);
 }

@@ -89,8 +89,7 @@ final class BankingEnvironment {
         .withEnv("SPRING_TEMPORAL_CONNECTION_TARGET", "temporal:7233")
         .withEnv("PARTICIPANTS_ACCOUNT_BASEURL", "http://account:8182")
         .withEnv("PARTICIPANTS_FRAUD_BASEURL", "http://fraud:8282")
-        .withEnv("PARTICIPANTS_FASTGATEWAY_BASEURL", "http://fast-gateway:8382")
-        .withEnv("PARTICIPANTS_NOTIFICATION_BASEURL", "http://notification:8482");
+        .withEnv("PARTICIPANTS_FASTGATEWAY_BASEURL", "http://fast-gateway:8382");
     notification
         .application
         .dependsOn(kafka.container)
@@ -119,6 +118,19 @@ final class BankingEnvironment {
     var iban = iban("0006200000%012d".formatted(ACCOUNT_NUMBERS.getAndIncrement()));
     account.execute(
         "INSERT INTO account (iban, balance) VALUES ('%s', %s)".formatted(iban, balance));
+    return iban;
+  }
+
+  /**
+   * @param behavior karşı bankanın bu alıcıya vereceği cevap, {@code contracts/fast-gateway.yaml}
+   * @return karşı bankadaki yeni alıcının IBAN'ı
+   */
+  String receiverThat(String behavior) {
+    var iban = iban("0006400000%012d".formatted(ACCOUNT_NUMBERS.getAndIncrement()));
+    var response = fastGateway.put("/simulator/behaviors/" + iban, behavior);
+    if (response.status() != 204) {
+      throw new AssertionError(response);
+    }
     return iban;
   }
 
@@ -262,6 +274,14 @@ final class BankingEnvironment {
       return exchange(HttpRequest.newBuilder(uri(path)).build());
     }
 
+    private Response put(String path, String body) {
+      return exchange(
+          HttpRequest.newBuilder(uri(path))
+              .header("Content-Type", "application/json")
+              .PUT(BodyPublishers.ofString(body))
+              .build());
+    }
+
     Response createTransfer(String key, String sender, String receiver, String amount) {
       return exchange(
           HttpRequest.newBuilder(uri("/transfers"))
@@ -288,7 +308,7 @@ final class BankingEnvironment {
       }
     }
 
-    void execute(String sql) {
+    private void execute(String sql) {
       try (var connection = database.createConnection("");
           var statement = connection.createStatement()) {
         statement.executeUpdate(sql);

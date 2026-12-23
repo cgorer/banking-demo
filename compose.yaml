@@ -90,7 +90,6 @@ services:
       PARTICIPANTS_ACCOUNT_BASEURL: http://account:8182
       PARTICIPANTS_FRAUD_BASEURL: http://fraud:8282
       PARTICIPANTS_FASTGATEWAY_BASEURL: http://fast-gateway:8382
-      PARTICIPANTS_NOTIFICATION_BASEURL: http://notification:8482
     ports:
       - "127.0.0.1:8082:8082"
     depends_on:

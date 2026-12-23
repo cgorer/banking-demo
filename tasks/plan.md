@@ -47,7 +47,7 @@ flowchart LR
     62 --> 49
 ```
 
-#1-#18, #32, #33 ve #58-#60 tamamlandı. #19 bekletiliyor (`blocked`); yarım işi `feat/19-uctan-uca-hatalar` dalındadır.
+#1-#18, #32, #33, #58-#60 ve #62 tamamlandı. #19 bekletiliyor (`blocked`); yarım işi `feat/19-uctan-uca-hatalar` dalındadır.
 
 **Sıradaki görev: #61.** Öncelik sırası: Aşama 7 (`oncelikli` etiketi, #61'den #64'e), sonra Aşama 6. #20, #19'u; #52 ve #53 de ikisini bekler.
 
@@ -65,13 +65,13 @@ Numarası büyük olsa da Aşama 6'dan ve bekletilen #19'dan önce yapılır. Ka
 2. [#59](https://github.com/huseyinbabal/banking-demo/issues/59) Kafka ve Debezium: olay outbox'tan topic'e ulaşır (önce: #58)
 3. [#60](https://github.com/huseyinbabal/banking-demo/issues/60) Notification: bildirimi Kafka'dan oluştur (önce: #59)
 4. [#61](https://github.com/huseyinbabal/banking-demo/issues/61) Notification: bozuk mesaj ve veritabanı kesintisi (önce: #60)
-5. [#62](https://github.com/huseyinbabal/banking-demo/issues/62) Transfer: bildirim çağrısını workflow'dan çıkar (önce: #61)
+5. [#62](https://github.com/huseyinbabal/banking-demo/issues/62) Transfer: bildirim çağrısını workflow'dan çıkar (#61'den önce yapıldı)
 6. [#63](https://github.com/huseyinbabal/banking-demo/issues/63) Uçtan uca: bildirim yolundaki servisler kapalıyken havale (önce: #62)
 7. [#64](https://github.com/huseyinbabal/banking-demo/issues/64) Eski bildirim ucunu ve `notificationStatus`'u kaldır (önce: #63)
 
 Kontrol noktası 1 (#59 sonrası): bir havalenin olayı gerçek Debezium ile `transfer.events`'te görülür. Çalışmazsa sürüm kararı burada verilir, #60'a geçilmez.
 
-Kontrol noktası 2 (#61 sonrası): bildirim iki yoldan da gelir ve teke iner; hata tablosu (18.3.4) yeşildir. REST yolu ancak bundan sonra kapanır.
+Kontrol noktası 2 (#61 sonrası): bildirim iki yoldan da gelir ve teke iner; hata tablosu (18.3.4) yeşildir. REST çağrısı istek üzerine bundan önce, #60 ile birlikte kapandı (#62); #61 bitene kadar `notification-db` kesintisi ya da bozuk mesaj bir bildirimi atlatabilir.
 
 Kontrol noktası 3 (#64 sonrası): AC-52..AC-60 yeşil, `v1-*` geçmişleri değişmeden oynatılır.
 
@@ -159,7 +159,7 @@ Denenmemiş tasarım kararları:
 - `e2e-tests`, `compose.yaml`'ı değil Testcontainers'ı kullanır; geliştiricinin açık ortamıyla port çakışmaz.
 - Aynı bakiyeyi paylaşan işlemler `account`'taki satır kilidiyle sıraya girer; Redis yoktur (`SPEC-hisse.md` 3).
 - Uçtan uca testte her orchestrator örneği farklı bir `account` örneğine yönlendirilir. Tek ada bağlanan istemci açık bağlantıyı yeniden kullanır ve hep aynı örneğe gidebilir.
-- Bildirim yolu taşınırken REST ve Kafka bir süre birlikte çalışır (#60-#61). İkisi de aynı `transfer_id` ile yazdığı için tek bildirim oluşur; arada bildirimsiz kalınan bir sürüm yoktur.
+- Bildirim yolu taşınırken REST ve Kafka bir süre birlikte çalışacaktı (#60-#61); istek üzerine REST çağrısı #60 ile aynı PR'da kalktı. Sürmekte olan eski havalelerin bildirimi kaybolmaz: olayları eski bildirim adımında `outbox`'a yazılır.
 - Debezium yalnızca `e2e-tests`'te açılır; `transfer` testleri `outbox` satırına, `notification` testleri gerçek Kafka'ya bakar (18.5).
 
 ## Riskler

@@ -8,6 +8,7 @@ import com.bank.transfer.TransferClient;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.client.WorkflowClient;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,6 +16,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -34,6 +36,7 @@ abstract class WorkflowScenario {
 
   @LocalServerPort int port;
   @Autowired WorkflowClient temporal;
+  @Autowired JdbcClient jdbc;
 
   TransferClient transfers;
 
@@ -60,6 +63,18 @@ abstract class WorkflowScenario {
         .atMost(Duration.ofSeconds(20))
         .pollInterval(Duration.ofMillis(50))
         .untilAsserted(() -> assertThat(workflow.describe().getStatus()).isEqualTo(status));
+  }
+
+  /** Müşteriye bildirilecek sonuçlar: {@code COMPLETED} ya da {@code REJECTED FAST_REJECTED}. */
+  List<String> eventsOf(UUID transferId) {
+    return jdbc.sql(
+            """
+            SELECT concat_ws(' ', payload ->> 'outcome', payload ->> 'failureCode')
+            FROM outbox WHERE aggregateid = :id
+            """)
+        .param("id", transferId.toString())
+        .query(String.class)
+        .list();
   }
 
   /** Temporal arayüzünü açan herkes geçmişi görür (AC-41). */

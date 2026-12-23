@@ -3,7 +3,6 @@ package com.bank.transfer.workflow;
 import static com.bank.transfer.workflow.FakeParticipants.CAPTURE;
 import static com.bank.transfer.workflow.FakeParticipants.FRAUD_CHECK;
 import static com.bank.transfer.workflow.FakeParticipants.HOLD;
-import static com.bank.transfer.workflow.FakeParticipants.NOTIFICATION;
 import static com.bank.transfer.workflow.FakeParticipants.PAYMENT;
 import static com.bank.transfer.workflow.FakeParticipants.RELEASE;
 import static com.bank.transfer.workflow.FakeParticipants.problem;
@@ -38,8 +37,8 @@ class AfterPivotIT extends WorkflowScenario {
     var id = run(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED);
 
     assertThat(PARTICIPANTS.callsFor(id))
-        .containsExactly(FRAUD_CHECK, HOLD, PAYMENT, CAPTURE, CAPTURE, NOTIFICATION);
-    assertTransfer(id, "COMPLETED", "SENT", false);
+        .containsExactly(FRAUD_CHECK, HOLD, PAYMENT, CAPTURE, CAPTURE);
+    assertTransfer(id, "COMPLETED", false);
   }
 
   @Test
@@ -49,7 +48,7 @@ class AfterPivotIT extends WorkflowScenario {
     var id = run(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_FAILED);
 
     assertThat(PARTICIPANTS.callsFor(id)).containsExactly(FRAUD_CHECK, HOLD, PAYMENT, CAPTURE);
-    assertTransfer(id, "PENDING", "PENDING", true);
+    assertTransfer(id, "PENDING", true);
     assertThat(output.getAll().lines())
         .filteredOn(line -> line.contains(" ERROR ") && line.contains(id.toString()))
         .hasSize(1);
@@ -64,27 +63,7 @@ class AfterPivotIT extends WorkflowScenario {
     var id = run(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED);
 
     assertThat(statusDuringRelease).containsExactly("PENDING", "PENDING");
-    assertTransfer(id, "REJECTED", "SENT", false);
-  }
-
-  @Test
-  void ac24_completedStatusDoesNotWaitForTheNotification() {
-    PARTICIPANTS.answerFirst(NOTIFICATION, UNAVAILABLE);
-    var statusDuringNotification = statusDuring(NOTIFICATION);
-
-    var id = run(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED);
-
-    assertThat(statusDuringNotification).containsExactly("COMPLETED", "COMPLETED");
-    assertTransfer(id, "COMPLETED", "SENT", false);
-  }
-
-  @Test
-  void ac24_abandonedNotificationDoesNotChangeTheResult() {
-    PARTICIPANTS.answer(NOTIFICATION, problem(409, "IDEMPOTENCY_CONFLICT"));
-
-    var id = run(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED);
-
-    assertTransfer(id, "COMPLETED", "FAILED", false);
+    assertTransfer(id, "REJECTED", false);
   }
 
   /** İşaret "ilerleyemiyor" demektir (contracts/transfer.yaml); sonuçlanan havalede kalmaz. */
@@ -93,13 +72,13 @@ class AfterPivotIT extends WorkflowScenario {
     var id = run(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED);
 
     transferRecord.requireAttention(id);
-    assertTransfer(id, "COMPLETED", "SENT", true);
+    assertTransfer(id, "COMPLETED", true);
     transferRecord.complete(id);
-    assertTransfer(id, "COMPLETED", "SENT", false);
+    assertTransfer(id, "COMPLETED", false);
 
     transferRecord.requireAttention(id);
     transferRecord.reject(id, FailureCode.FAST_REJECTED);
-    assertTransfer(id, "REJECTED", "SENT", false);
+    assertTransfer(id, "REJECTED", false);
   }
 
   private CopyOnWriteArrayList<String> statusDuring(String operation) {
@@ -118,10 +97,9 @@ class AfterPivotIT extends WorkflowScenario {
     return id;
   }
 
-  private void assertTransfer(UUID id, String status, String notification, boolean attention) {
+  private void assertTransfer(UUID id, String status, boolean attention) {
     var transfer = transfers.get(id.toString());
     assertThat(transfer.json("/status")).isEqualTo(status);
-    assertThat(transfer.json("/notificationStatus")).isEqualTo(notification);
     assertThat(transfer.json("/attentionRequired")).isEqualTo(String.valueOf(attention));
   }
 }

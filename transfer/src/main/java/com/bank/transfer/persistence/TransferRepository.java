@@ -113,6 +113,11 @@ public class TransferRepository {
     outbox.addFinished(get(id));
   }
 
+  /** Sonuçlanmış havalenin olayı yoksa yazar. */
+  public void addMissingEvent(UUID id) {
+    outbox.addFinished(get(id));
+  }
+
   private Transfer get(UUID id) {
     return find(id).orElseThrow();
   }

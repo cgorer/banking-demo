@@ -3,7 +3,6 @@ package com.bank.transfer.workflow;
 import static com.bank.transfer.workflow.FakeParticipants.CAPTURE;
 import static com.bank.transfer.workflow.FakeParticipants.FRAUD_CHECK;
 import static com.bank.transfer.workflow.FakeParticipants.HOLD;
-import static com.bank.transfer.workflow.FakeParticipants.NOTIFICATION;
 import static com.bank.transfer.workflow.FakeParticipants.PAYMENT;
 import static com.bank.transfer.workflow.FakeParticipants.QUERY;
 import static com.bank.transfer.workflow.FakeParticipants.RELEASE;
@@ -51,7 +50,7 @@ class UncertainPaymentIT extends WorkflowScenario {
     var id = runToCompletion();
 
     assertThat(PARTICIPANTS.callsFor(id))
-        .containsExactly(FRAUD_CHECK, HOLD, HOLD, PAYMENT, CAPTURE, NOTIFICATION);
+        .containsExactly(FRAUD_CHECK, HOLD, HOLD, PAYMENT, CAPTURE);
     assertStatus(id, "COMPLETED");
   }
 
@@ -63,7 +62,7 @@ class UncertainPaymentIT extends WorkflowScenario {
     var id = runToCompletion();
 
     assertThat(PARTICIPANTS.callsFor(id))
-        .containsExactly(FRAUD_CHECK, HOLD, PAYMENT, QUERY, CAPTURE, NOTIFICATION);
+        .containsExactly(FRAUD_CHECK, HOLD, PAYMENT, QUERY, CAPTURE);
     assertStatus(id, "COMPLETED");
   }
 
@@ -74,7 +73,7 @@ class UncertainPaymentIT extends WorkflowScenario {
     var id = runToCompletion();
 
     assertThat(PARTICIPANTS.callsFor(id))
-        .containsExactly(FRAUD_CHECK, HOLD, PAYMENT, QUERY, PAYMENT, CAPTURE, NOTIFICATION);
+        .containsExactly(FRAUD_CHECK, HOLD, PAYMENT, QUERY, PAYMENT, CAPTURE);
     assertStatus(id, "COMPLETED");
   }
 
@@ -104,7 +103,7 @@ class UncertainPaymentIT extends WorkflowScenario {
     var id = runToCompletion();
 
     assertThat(PARTICIPANTS.callsFor(id))
-        .containsExactly(FRAUD_CHECK, HOLD, PAYMENT, QUERY, RELEASE, NOTIFICATION);
+        .containsExactly(FRAUD_CHECK, HOLD, PAYMENT, QUERY, RELEASE);
     assertStatus(id, "REJECTED");
   }
 
@@ -117,7 +116,7 @@ class UncertainPaymentIT extends WorkflowScenario {
     var id = runToCompletion();
 
     assertThat(PARTICIPANTS.callsFor(id))
-        .containsExactly(FRAUD_CHECK, HOLD, PAYMENT, QUERY, CAPTURE, NOTIFICATION);
+        .containsExactly(FRAUD_CHECK, HOLD, PAYMENT, QUERY, CAPTURE);
   }
 
   /** Hata, Temporal'ın yeniden denemesi demektir; dönen değer ise havalenin sonucunu belirler. */

@@ -23,7 +23,6 @@ class ParticipantPropertiesTest {
                 Duration.ofSeconds(1),
                 new Endpoint("http://localhost:8182", Duration.ofSeconds(2)),
                 new Endpoint("http://localhost:8282", Duration.ofSeconds(2)),
-                new Endpoint("http://localhost:8382", Duration.ofSeconds(5)),
-                new Endpoint("http://localhost:8482", Duration.ofSeconds(2))));
+                new Endpoint("http://localhost:8382", Duration.ofSeconds(5))));
   }
 }

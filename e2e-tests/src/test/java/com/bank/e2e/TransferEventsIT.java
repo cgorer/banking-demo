@@ -11,8 +11,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Outbox satırı gerçek Debezium ile Kafka'ya, oradan bildirime ulaşır (SPEC 18.3.3, 18.3.4). */
@@ -56,29 +58,43 @@ class TransferEventsIT {
     assertThat(bank.kafka.describe(TOPIC)).contains("PartitionCount: 3");
   }
 
-  /**
-   * Bildirim REST ile de gittiği için gerçek bir havale Kafka yolunu kanıtlamaz. Havalesi olmayan
-   * bu olay {@code notification}'a yalnızca Kafka'dan ulaşabilir.
-   */
   @Test
-  void ac38_eventAloneIsEnoughForTheNotification() {
-    var id = UUID.randomUUID();
-    bank.transfer.execute(
-        """
-        INSERT INTO outbox (id, aggregatetype, aggregateid, type, payload)
-        SELECT gen_random_uuid(), aggregatetype, '%1$s', type,
-               jsonb_set(payload, '{transferId}', '"%1$s"')
-        FROM outbox WHERE aggregateid = '%2$s'
-        """
-            .formatted(id, bank.transferBeforeConnector));
+  void ac52_everyOutcomeLeavesOneEventAndOneNotification() {
+    var rejecting = bank.receiverThat("{\"mode\":\"REJECT\"}");
+    var unavailable = bank.receiverThat("{\"mode\":\"UNAVAILABLE\"}");
+    var expected =
+        Map.of(
+            transferTo(RECEIVER), "COMPLETED",
+            transferTo(rejecting), "REJECTED RECEIVER_ACCOUNT_CLOSED",
+            transferTo(unavailable), "FAILED FAST_UNAVAILABLE");
 
+    // Ulaşılamayan karşı bankadan 30 sn sonra vazgeçilir.
     await()
-        .atMost(Duration.ofSeconds(30))
+        .atMost(Duration.ofSeconds(60))
         .untilAsserted(() ->
-            assertThat(
-                    bank.notification.query(
-                        "SELECT outcome FROM notification WHERE transfer_id = '%s'".formatted(id)))
-                .containsExactly("COMPLETED"));
+            expected.forEach(
+                (id, outcome) -> assertThat(notificationsOf(id)).containsExactly(outcome)));
+
+    var events = bank.kafka.events(TOPIC);
+    expected.forEach((id, outcome) ->
+        assertThat(events.stream().filter(event -> event.key().equals(id)))
+            .singleElement()
+            .extracting(event -> JsonMapper.shared().readTree(event.value()).at("/outcome"))
+            .extracting(JsonNode::asString)
+            .isEqualTo(outcome.split(" ")[0]));
+  }
+
+  private String transferTo(String receiver) {
+    return bank.transfer
+        .createTransfer(
+            UUID.randomUUID().toString(), bank.openAccount("1000.00"), receiver, "100.00")
+        .json("/transferId");
+  }
+
+  private List<String> notificationsOf(String transferId) {
+    return bank.notification.query(
+        "SELECT concat_ws(' ', outcome, failure_code) FROM notification WHERE transfer_id = '%s'"
+            .formatted(transferId));
   }
 
   private BankingEnvironment.Event awaitOnlyEventOf(String transferId) {

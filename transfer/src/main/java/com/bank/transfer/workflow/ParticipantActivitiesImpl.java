@@ -8,7 +8,6 @@ import com.bank.transfer.client.CallOutcome.Success;
 import com.bank.transfer.client.CallOutcome.Unknown;
 import com.bank.transfer.client.FastGatewayClient;
 import com.bank.transfer.client.FraudClient;
-import com.bank.transfer.client.NotificationClient;
 import com.bank.transfer.client.PaymentLookup;
 import com.bank.transfer.domain.Transfer;
 import com.bank.transfer.persistence.TransferRepository;
@@ -27,19 +26,16 @@ class ParticipantActivitiesImpl implements ParticipantActivities, PaymentActivit
   private final FraudClient fraud;
   private final AccountClient account;
   private final FastGatewayClient fast;
-  private final NotificationClient notification;
 
   ParticipantActivitiesImpl(
       TransferRepository transfers,
       FraudClient fraud,
       AccountClient account,
-      FastGatewayClient fast,
-      NotificationClient notification) {
+      FastGatewayClient fast) {
     this.transfers = transfers;
     this.fraud = fraud;
     this.account = account;
     this.fast = fast;
-    this.notification = notification;
   }
 
   @Override
@@ -89,7 +85,8 @@ class ParticipantActivitiesImpl implements ParticipantActivities, PaymentActivit
 
   @Override
   public StepResult notifyCustomer(UUID transferId) {
-    return toResult(notification.send(get(transferId)));
+    transfers.addMissingEvent(transferId);
+    return StepResult.success();
   }
 
   private Transfer get(UUID transferId) {
