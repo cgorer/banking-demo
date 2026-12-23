@@ -583,6 +583,8 @@ Aynı olay birden çok kez gelebilir: Debezium ve Kafka hata sonrası **en az bi
 | Aynı `transferId`, farklı içerik | İlk kayıt korunur, mesaj DLT'ye gider |
 | Tanınmayan `eventType` | Uyarı loglanıp atlanır |
 
+Broker topic'i kendiliğinden açmaz; `transfer.events.notification.dlt`'yi ilk hatalı mesajda `notification` açar. DLT'deki mesaj özgün içeriğini ve header'larını korur, dolayısıyla maskesiz IBAN taşır.
+
 #### 18.3.5 `notificationStatus` kaldırılır
 
 `transfer` bildirimin gidip gitmediğini artık bilmez. Alan `GET /transfers/{id}` cevabından, sözleşmeden ve tablodan çıkar. **Bu, API'yi kullananlar için kırıcı bir değişikliktir.** Alanı tutup hep `PENDING` göstermek yanıltıcı olurdu.
