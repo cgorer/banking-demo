@@ -3,9 +3,9 @@ package com.bank.e2e;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 class HappyPathIT extends BankingScenario {
@@ -55,21 +55,30 @@ class HappyPathIT extends BankingScenario {
     assertThat(paymentsFrom(sender)).isEqualTo("1");
   }
 
-  /** Aynı DNS adının arkasında iki {@code account} örneği var; ikisi de iş yapmalı. */
+  /** Aynı DNS adının arkasında üç {@code account} örneği var; hepsi iş yapmalı. */
   @Test
-  void ac66_callsAreSpreadOverBothAccountInstances() {
+  void ac66_callsAreSpreadOverEveryAccountInstance() {
     var sender = bank.openAccount("1000.00");
-    var ids = new ArrayList<String>();
-    for (var i = 0; i < 3; i++) {
-      var created =
-          bank.transfer.createTransfer(UUID.randomUUID().toString(), sender, RECEIVER, "100.00");
-      ids.add(created.json("/transferId"));
-      awaitStatus(ids.getLast(), "COMPLETED", Duration.ofSeconds(5));
-    }
 
-    assertBalance(sender, "700.00", "0.00");
-    for (var logs : List.of(bank.account.logs(), bank.secondAccount.getLogs())) {
-      assertThat(ids).anySatisfy(id -> assertThat(logs).contains("[" + id + "]"));
+    // 20 çağrı: üç transfer örneğinden en az biri, üç account örneğini de dolaşacak kadar çağırır.
+    var ids = Stream.generate(() -> startTransfer(sender, RECEIVER)).limit(10).toList();
+    ids.forEach(id -> awaitStatus(id, "COMPLETED", Duration.ofSeconds(15)));
+
+    assertBalance(sender, "0.00", "0.00");
+    assertThat(bank.account.logsOfInstances())
+        .hasSize(3)
+        .allSatisfy(logs -> assertThat(ids).anyMatch(id -> logs.contains("[" + id + "]")));
+  }
+
+  /** Ortam açılırken üçer örnek aynı boş veritabanını kurmaya çalışmıştır. */
+  @Test
+  void migrationsRunOnceWhenInstancesStartTogether() {
+    for (var service : List.of(bank.account, bank.transfer)) {
+      assertThat(service.query("SELECT version FROM flyway_schema_history"))
+          .isNotEmpty()
+          .doesNotHaveDuplicates();
+      assertThat(service.query("SELECT version FROM flyway_schema_history WHERE NOT success"))
+          .isEmpty();
     }
   }
 }

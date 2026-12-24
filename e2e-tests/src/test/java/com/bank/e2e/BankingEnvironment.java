@@ -23,6 +23,8 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
@@ -34,13 +36,15 @@ import org.testcontainers.utility.MountableFile;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Beş gerçek servis, beş veritabanı, Temporal, Kafka ve Debezium; hepsi ayrı konteynerde ve
- * rastgele portlarda. Testler tek ortamı paylaşır, her test kendi hesabını açar.
+ * Altı gerçek servis, altı veritabanı, Temporal, Kafka ve Debezium; hepsi ayrı konteynerde ve
+ * rastgele portlarda. {@code transfer} ve {@code account} Compose'daki gibi üçer örnektir. Testler
+ * tek ortamı paylaşır, her test kendi hesabını açar.
  */
 final class BankingEnvironment {
 
   private static final HttpClient HTTP = HttpClient.newHttpClient();
   private static final AtomicInteger ACCOUNT_NUMBERS = new AtomicInteger(5000);
+  private static final AtomicInteger SYMBOL_NUMBERS = new AtomicInteger(100);
   // Ortam açılırken yukarıdaki alanları kullanır; en sonda durmalıdır.
   private static final BankingEnvironment SHARED = new BankingEnvironment();
 
@@ -77,16 +81,12 @@ final class BankingEnvironment {
               Wait.forSuccessfulCommand("curl -sf localhost:8083/connectors")
                   .withStartupTimeout(Duration.ofMinutes(3)));
 
-  final Service account = new Service("account", 8182);
-
-  /** Aynı veritabanını ve aynı DNS adını paylaşır; {@code transfer} ikisine de çağrı yapar. */
-  final GenericContainer<?> secondAccount =
-      application("account", 8182, "account-2").dependsOn(account.application);
-
-  final Service fraud = new Service("fraud", 8282);
-  final Service fastGateway = new Service("fast-gateway", 8382);
-  final Service notification = new Service("notification", 8482);
-  final Service transfer = new Service("transfer", 8082);
+  final Service account = new Service("account", 8182, 3);
+  final Service fraud = new Service("fraud", 8282, 1);
+  final Service fastGateway = new Service("fast-gateway", 8382, 1);
+  final Service stock = new Service("stock", 8582, 1);
+  final Service notification = new Service("notification", 8482, 1);
+  final Service transfer = new Service("transfer", 8082, 3);
 
   /** Connector kurulmadan önce tamamlanmış havale (AC-59). */
   final String transferBeforeConnector;
@@ -100,28 +100,30 @@ final class BankingEnvironment {
         "wal_level=logical",
         "-c",
         "max_slot_wal_keep_size=1GB");
-    transfer
-        .application
-        .dependsOn(temporal)
-        .withEnv("SPRING_TEMPORAL_CONNECTION_TARGET", "temporal:7233")
-        .withEnv("SPRING_GRPC_CLIENT_CHANNEL_ACCOUNT_TARGET", "dns:///account:9182")
-        .withEnv("SPRING_GRPC_CLIENT_CHANNEL_FRAUD_TARGET", "dns:///fraud:9282")
-        .withEnv("SPRING_GRPC_CLIENT_CHANNEL_FASTGATEWAY_TARGET", "dns:///fast-gateway:9382");
-    notification
-        .application
-        .dependsOn(kafka.container)
-        .withEnv("SPRING_KAFKA_BOOTSTRAP_SERVERS", "kafka:9092");
+    for (var instance : transfer.instances) {
+      instance
+          .dependsOn(temporal)
+          .withEnv("SPRING_TEMPORAL_CONNECTION_TARGET", "temporal:7233")
+          .withEnv("SPRING_GRPC_CLIENT_CHANNEL_ACCOUNT_TARGET", "dns:///account:9182")
+          .withEnv("SPRING_GRPC_CLIENT_CHANNEL_FRAUD_TARGET", "dns:///fraud:9282")
+          .withEnv("SPRING_GRPC_CLIENT_CHANNEL_FASTGATEWAY_TARGET", "dns:///fast-gateway:9382")
+          .withEnv("SPRING_GRPC_CLIENT_CHANNEL_STOCK_TARGET", "dns:///stock:9582");
+    }
+    for (var instance : notification.instances) {
+      instance.dependsOn(kafka.container).withEnv("SPRING_KAFKA_BOOTSTRAP_SERVERS", "kafka:9092");
+    }
+    // Örnekler birbirini beklemez: boş veritabanında migration'ları aynı anda çalıştırmak isterler.
     Startables.deepStart(
-            List.of(
-                secondAccount,
-                fraud.application,
-                fastGateway.application,
-                notification.application,
-                transfer.application,
-                debezium))
+            Stream.concat(
+                services().stream().flatMap(service -> service.instances.stream()),
+                Stream.of(debezium)))
         .join();
     transferBeforeConnector = completeTransfer();
     installConnector();
+  }
+
+  private List<Service> services() {
+    return List.of(account, fraud, fastGateway, stock, notification, transfer);
   }
 
   static BankingEnvironment shared() {
@@ -155,10 +157,17 @@ final class BankingEnvironment {
     }
   }
 
-  /** {@code account}'un iki örneği de kapanır. */
-  void stopAccounts() {
-    stop(account.application);
-    stop(secondAccount);
+  /**
+   * @param behavior hisse servisinin bu hisseye vereceği cevap, {@code contracts/stock.yaml}
+   * @return yalnızca bu testin kullandığı hisse kodu
+   */
+  String symbolThat(String behavior) {
+    var symbol = "TST" + SYMBOL_NUMBERS.getAndIncrement();
+    var response = stock.put("/simulator/behaviors/" + symbol, behavior);
+    if (response.status() != 204) {
+      throw new AssertionError(response);
+    }
+    return symbol;
   }
 
   void stopTemporal() {
@@ -175,15 +184,16 @@ final class BankingEnvironment {
 
   /** Testin durdurduğu ne varsa, verisi ve portu değişmeden açar. */
   void startStopped() {
-    for (var container : List.of(temporal, kafka.container, debezium, secondAccount)) {
+    for (var container : List.of(temporal, kafka.container, debezium)) {
       startIfStopped(container);
     }
-    for (var service : List.of(account, fraud, fastGateway, notification, transfer)) {
-      if (startIfStopped(service.application)) {
+    for (var service : services()) {
+      var started = service.instances.stream().filter(BankingEnvironment::startIfStopped).toList();
+      for (var instance : started) {
         await()
             .atMost(Duration.ofSeconds(90))
             .ignoreExceptionsMatching(e -> true)
-            .until(() -> service.get("/actuator/health").status() == 200);
+            .until(() -> service.isHealthy(instance));
       }
     }
   }
@@ -319,20 +329,23 @@ final class BankingEnvironment {
             .withEnv("SPRING_DATASOURCE_PASSWORD", name)
             .withExposedPorts(port)
             .withLogConsumer(writeTo(Path.of("target", logName + ".log")))
-            .waitingFor(
-                Wait.forHttp("/actuator/health").withStartupTimeout(Duration.ofSeconds(90)));
+            .waitingFor(Wait.forHttp("/actuator/health").withStartupTimeout(Duration.ofMinutes(3)));
     publishOnFreePort(application, port);
     return application;
   }
 
-  /** Bir servis ve yalnızca onun kullandığı veritabanı. */
+  /**
+   * Bir servisin aynı DNS adını paylaşan örnekleri ve yalnızca bu servisin kullandığı veritabanı.
+   * İstekler örneklere sırayla gider.
+   */
   final class Service {
 
     private final int port;
     private final PostgreSQLContainer database;
-    private final GenericContainer<?> application;
+    private final List<GenericContainer<?>> instances;
+    private final AtomicInteger requests = new AtomicInteger();
 
-    private Service(String name, int port) {
+    private Service(String name, int port, int instanceCount) {
       this.port = port;
       this.database =
           new PostgreSQLContainer("postgres:18-alpine")
@@ -341,7 +354,11 @@ final class BankingEnvironment {
               .withDatabaseName(name)
               .withUsername(name)
               .withPassword(name);
-      this.application = application(name, port, name).dependsOn(database);
+      this.instances =
+          IntStream.rangeClosed(1, instanceCount)
+              .<GenericContainer<?>>mapToObj(
+                  number -> application(name, port, name + "-" + number).dependsOn(database))
+              .toList();
       publishOnFreePort(database, PostgreSQLContainer.POSTGRESQL_PORT);
     }
 
@@ -349,13 +366,19 @@ final class BankingEnvironment {
       return exchange(HttpRequest.newBuilder(uri(path)).build());
     }
 
+    /** Bütün örnekler kapanır. */
     void stop() {
-      BankingEnvironment.stop(application);
+      instances.forEach(BankingEnvironment::stop);
     }
 
-    /** {@code SIGKILL}: servis o anda ölür. */
+    /** {@code SIGKILL}: bütün örnekler o anda ölür. */
     void kill() {
-      docker().killContainerCmd(application.getContainerId()).exec();
+      instances.forEach(instance -> docker().killContainerCmd(instance.getContainerId()).exec());
+    }
+
+    private boolean isHealthy(GenericContainer<?> instance) {
+      return exchange(HttpRequest.newBuilder(uri(instance, "/actuator/health")).build()).status()
+          == 200;
     }
 
     long countInLog(String text) {
@@ -363,7 +386,11 @@ final class BankingEnvironment {
     }
 
     String logs() {
-      return application.getLogs();
+      return String.join("\n", logsOfInstances());
+    }
+
+    List<String> logsOfInstances() {
+      return instances.stream().map(GenericContainer::getLogs).toList();
     }
 
     private Response put(String path, String body) {
@@ -383,6 +410,19 @@ final class BankingEnvironment {
                   BodyPublishers.ofString(
                       "{\"senderIban\":\"%s\",\"receiverIban\":\"%s\",\"amount\":\"%s\"}"
                           .formatted(sender, receiver, amount)))
+              .build());
+    }
+
+    Response createStockOrder(
+        String key, String sender, String symbol, int quantity, String price) {
+      return exchange(
+          HttpRequest.newBuilder(uri("/stock-orders"))
+              .header("Content-Type", "application/json")
+              .header("Idempotency-Key", key)
+              .POST(
+                  BodyPublishers.ofString(
+                      "{\"senderIban\":\"%s\",\"symbol\":\"%s\",\"quantity\":%d,\"price\":\"%s\"}"
+                          .formatted(sender, symbol, quantity, price)))
               .build());
     }
 
@@ -410,8 +450,12 @@ final class BankingEnvironment {
     }
 
     private URI uri(String path) {
+      return uri(instances.get(requests.getAndIncrement() % instances.size()), path);
+    }
+
+    private URI uri(GenericContainer<?> instance, String path) {
       return URI.create(
-          "http://%s:%d%s".formatted(application.getHost(), application.getMappedPort(port), path));
+          "http://%s:%d%s".formatted(instance.getHost(), instance.getMappedPort(port), path));
     }
   }
 

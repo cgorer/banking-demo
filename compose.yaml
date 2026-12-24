@@ -12,6 +12,8 @@ x-healthy: &healthy
   retries: 30
 
 services:
+  # Üç örnek tek veritabanını paylaşır; transfer gRPC çağrılarını hepsine dağıtır.
+  # Hangi örneğin hangi portu alacağı belli değildir: docker compose ps
   account:
     build:
       context: .
@@ -20,8 +22,10 @@ services:
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://account-db:5432/account
     ports:
-      - "127.0.0.1:8182:8182"
-      - "127.0.0.1:9182:9182"
+      - "127.0.0.1:8182-8184:8182"
+      - "127.0.0.1:9182-9184:9182"
+    deploy:
+      replicas: 3
     depends_on:
       account-db:
         condition: service_healthy
@@ -100,6 +104,7 @@ services:
       <<: *healthy
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8482/actuator/health"]
 
+  # Üç örnek aynı veritabanını ve aynı Temporal'ı paylaşır; istek hangisine gelirse gelsin fark etmez.
   transfer:
     build:
       context: .
@@ -113,7 +118,9 @@ services:
       SPRING_GRPC_CLIENT_CHANNEL_FASTGATEWAY_TARGET: dns:///fast-gateway:9382
       SPRING_GRPC_CLIENT_CHANNEL_STOCK_TARGET: dns:///stock:9582
     ports:
-      - "127.0.0.1:8082:8082"
+      - "127.0.0.1:8082-8084:8082"
+    deploy:
+      replicas: 3
     depends_on:
       transfer-db:
         condition: service_healthy
