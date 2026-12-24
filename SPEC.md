@@ -1186,7 +1186,7 @@ AC-81, AC-82 ve AC-84 kodu geçici olarak bozup elle denenir, sonucu PR'a yazıl
 
 ## 22. Değişiklik: Kubernetes ve GitOps
 
-Durum: **onay bekliyor** (2026-12-24), uygulanmadı.
+Durum: **onaylandı** (2026-12-24), henüz uygulanmadı.
 
 Bu bölüm iş kurallarını değiştirmez; sistemin nerede ve nasıl çalıştığını ekler. Docker Compose yerel geliştirme için olduğu gibi kalır.
 
