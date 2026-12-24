@@ -1,7 +1,7 @@
 # Spec Değişikliği: Hisse alımı ve aynı bakiyeyi paylaşan işlemler
 
-Durum: **onaylandı** (2026-12-22), henüz uygulanmadı
-Ana spec: `SPEC.md` ve `SPEC-temporal.md`. Burada yazmayan her şey orada olduğu gibi geçerlidir.
+Durum: **uygulandı** (2026-12-24)
+Ana spec: `SPEC.md` ve `SPEC-temporal.md`; `SPEC.md` bu değişikliğe göre güncellendi (K5, 3.4, 5.4). Burada karar gerekçeleri ve AC-44..AC-51 kalır; "bugünkü durum" ve "yeni" ifadeleri değişiklikten önceki hale göredir.
 
 ## 1. Amaç
 
@@ -129,7 +129,6 @@ Bugünkü sözleşme `receiverIban` ister; hisse emrinde alıcı yoktur. Hisse s
 
 - **Kalabalık hesap:** Aynı satırı bekleyen istekler `account`'un bağlantı havuzunu doldurabilir. O zaman `503` döner ve bugünkü 4 bloke denemesi yetmezse işlem `FAILED` olur. AC-45 bunu ölçer; düşerse havuz ya da deneme sayısı ayrıca kararlaştırılır.
   - **Ölçüm (2026-12-24, geliştirici makinesi):** AC-45'te hiç `503` görülmedi. İstekler `account`'a `transfer` ve Temporal üzerinden saniyede yaklaşık 20 bloke olarak ulaşır. Doğrudan tek örneğe aynı anda gönderilen 1000 bloke de 0,4 sn'de `503`'süz bitti. Havuz ve deneme sayısı değiştirilmedi.
-
 - **Bağlantı sayısı:** Her `account` örneğinin kendi havuzu vardır (varsayılan 10); üç örnek 30 bağlantı açar. PostgreSQL'in varsayılan sınırı 100'dür.
 - **Tek veritabanı:** Örnek sayısını artırmak `account-db` çökerse korumaz ve aynı hesaba gelen istekleri hızlandırmaz; onlar yine sıraya girer.
 

@@ -60,9 +60,9 @@ flowchart LR
     87 --> 89 --> 90 --> 91
 ```
 
-#1-#20, #32, #33, #43-#52, #58-#64 ve #69-#77 tamamlandı.
+#1-#20, #32, #33, #43-#53, #58-#64 ve #69-#77 tamamlandı.
 
-**Sıradaki görev: #53.** Aşama 6, sırasıyla #53'e kadar.
+**Sıradaki görev: #91** (depo ayarı, onay ister). Aşama 1-8 bitti.
 
 **Paralel yapılabilir:** #11 bitince #12 ile #32; #16 bitince #17, #18 ve #33. #13-#16 aynı workflow kodunu değiştirdiği için sıralıdır. Aşama 8'de #69 bitince #70 ile #71, #71 bitince #73 ile #75 paraleldir; `transfer` geçişleri (#72, #74, #76) sıralıdır. Aşama 7 sıralıdır; her görev bir öncekinin kanıtına dayanır. #44 bitince #45 ve #48, #61 de bitince #47 paraleldir.
 
@@ -211,7 +211,7 @@ Denenmemiş tasarım kararları:
 - FAST gönderimi her zaman tek denemelik activity'dir. Belirsiz sonuç ayrı bir activity'ye geçer ve geri dönmez (T 3.4).
 - Hata yolları gelene kadar (#13-#16) başarılı olmayan her adım havaleyi incelemeye alır; release yapılmaz.
 - `e2e-tests`, `compose.yaml`'ı değil Testcontainers'ı kullanır; geliştiricinin açık ortamıyla port çakışmaz.
-- Aynı bakiyeyi paylaşan işlemler `account`'taki satır kilidiyle sıraya girer; Redis yoktur (`SPEC-hisse.md` 3).
+- Aynı bakiyeyi paylaşan işlemler `account`'taki satır kilidiyle sıraya girer; Redis yoktur (`SPEC.md` 5.4).
 - `account` örneklerine yük, istemcideki `round_robin` ile dağılır (19.3.4, #74); örneklere elle yönlendirme gerekmez.
 - gRPC'de "bağlanılamadı", hatanın neden zincirindeki `ConnectException` ya da `UnknownHostException` ile anlaşılır. grpc-java 1.84.1 ile gerçek bağlantılarda ölçüldü (19.3.3); belgelenmiş bir söz olmadığından `ParticipantGrpcIT` her derlemede sınar.
 - gRPC sunucu kalıbı `fraud`'dadır: `@GrpcService`, `@GrpcAdvice`, testlerde rastgele port. `@GrpcAdvice` sınıfı ve metotları `public` olmalıdır; değilse Spring gRPC her hatayı `INTERNAL` yapar (#71).
