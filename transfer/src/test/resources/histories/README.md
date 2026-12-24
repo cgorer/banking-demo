@@ -1,8 +1,10 @@
-# Kayıtlı havale geçmişleri
+# Kayıtlı havale ve hisse emri geçmişleri
 
-Temporal, süren bir havaleye devam ederken workflow kodunu baştan çalıştırır ve kodun kararlarını kayıtlı geçmişle karşılaştırır. Kod farklı bir adım isterse havale durur. `WorkflowReplayTest` aynı karşılaştırmayı bu dosyalarla, yayından önce yapar (SPEC-temporal, AC-43).
+Temporal, süren bir işleme (havale ya da hisse emri) devam ederken workflow kodunu baştan çalıştırır ve kodun kararlarını kayıtlı geçmişle karşılaştırır. Kod farklı bir adım isterse işlem durur. `WorkflowReplayTest` aynı karşılaştırmayı bu dosyalarla, yayından önce yapar (SPEC-temporal, AC-43).
 
-Dosya adı: `<akış sürümü>-<havale türü>.json`. Dosyalar gerçek Temporal sunucusundan kaydedilmiştir; elle değiştirilmez.
+Havaleler bu klasörde, hisse emirleri `stock-order/` altındadır; sürümleri ayrı sayılır. `HoldSaga` ikisinde de çalışır, orada yapılan değişiklik iki klasörü de ilgilendirir.
+
+Dosya adı: `<akış sürümü>-<işlem türü>.json`. Dosyalar gerçek Temporal sunucusundan kaydedilmiştir; elle değiştirilmez.
 
 ## Test düştüyse
 
@@ -20,7 +22,10 @@ Akışı değiştirdiniz: adım eklediniz, sildiniz, sırasını değiştirdiniz
 3. Yeni akışı bir sonraki sürüm adıyla kaydedin ve beklenen adımlarını `WorkflowReplayTest`'e ekleyin:
 
    ```bash
-   ./mvnw -pl transfer verify -Dit.test=HistoryRecorderIT -Dhistories.version=v2
+   # Havale
+   ./mvnw -pl transfer verify -Dit.test='HistoryRecorderIT#transfer*' -Dhistories.version=v3
+   # Hisse emri
+   ./mvnw -pl transfer verify -Dit.test='HistoryRecorderIT#order*' -Dhistories.version=v2
    ```
 
    Kaydedici var olan dosyanın üzerine yazmaz.

@@ -1,13 +1,17 @@
 package com.bank.transfer.workflow;
 
+import static com.bank.transfer.workflow.FakeParticipants.ORDER;
+import static com.bank.transfer.workflow.FakeParticipants.ORDER_QUERY;
 import static com.bank.transfer.workflow.FakeParticipants.PAYMENT;
 import static com.bank.transfer.workflow.FakeParticipants.QUERY;
 import static com.bank.transfer.workflow.FakeParticipants.STORED_ACCEPTANCE;
+import static com.bank.transfer.workflow.FakeParticipants.STORED_EXECUTION;
 import static com.bank.transfer.workflow.FakeParticipants.fails;
 import static com.bank.transfer.workflow.FakeParticipants.losesTheAnswer;
 import static com.bank.transfer.workflow.FakeParticipants.rejects;
 
 import com.bank.fastgateway.v1.PaymentRejection;
+import com.bank.stock.v1.OrderRejection;
 import io.grpc.Status;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import java.io.IOException;
@@ -26,52 +30,94 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 class HistoryRecorderIT extends WorkflowScenario {
 
   @Test
-  void completed() throws IOException {
-    record("completed");
+  void transferCompleted() throws IOException {
+    recordTransfer("completed");
   }
 
   @Test
-  void rejected() throws IOException {
+  void transferRejected() throws IOException {
     PARTICIPANTS.answer(PAYMENT, rejects(PaymentRejection.FAST_REJECTED));
 
-    record("rejected");
+    recordTransfer("rejected");
   }
 
   @Test
-  void paymentRetried() throws IOException {
+  void transferPaymentRetried() throws IOException {
     PARTICIPANTS.answerFirst(PAYMENT, fails(Status.Code.UNAVAILABLE, "TEMPORARILY_UNAVAILABLE"));
 
-    record("payment-retried");
+    recordTransfer("payment-retried");
   }
 
   @Test
-  void uncertainAccepted() throws IOException {
+  void transferUncertainAccepted() throws IOException {
     PARTICIPANTS.answer(PAYMENT, losesTheAnswer());
     PARTICIPANTS.answer(QUERY, STORED_ACCEPTANCE);
 
-    record("uncertain-accepted");
+    recordTransfer("uncertain-accepted");
   }
 
   @Test
-  void uncertainRejected() throws IOException {
+  void transferUncertainRejected() throws IOException {
     PARTICIPANTS.answer(PAYMENT, rejects(PaymentRejection.FAST_REJECTED));
     PARTICIPANTS.answerFirst(PAYMENT, losesTheAnswer());
 
-    record("uncertain-rejected");
+    recordTransfer("uncertain-rejected");
   }
 
-  private void record(String name) throws IOException {
-    var id = startTransfer();
-    awaitWorkflow(id, WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED);
+  @Test
+  void orderCompleted() throws IOException {
+    recordOrder("completed");
+  }
+
+  @Test
+  void orderRejected() throws IOException {
+    PARTICIPANTS.answer(ORDER, rejects(OrderRejection.STOCK_REJECTED));
+
+    recordOrder("rejected");
+  }
+
+  @Test
+  void orderRetried() throws IOException {
+    PARTICIPANTS.answerFirst(ORDER, fails(Status.Code.UNAVAILABLE, "TEMPORARILY_UNAVAILABLE"));
+
+    recordOrder("order-retried");
+  }
+
+  @Test
+  void orderUncertainExecuted() throws IOException {
+    PARTICIPANTS.answer(ORDER, losesTheAnswer());
+    PARTICIPANTS.answer(ORDER_QUERY, STORED_EXECUTION);
+
+    recordOrder("uncertain-executed");
+  }
+
+  @Test
+  void orderUncertainRejected() throws IOException {
+    PARTICIPANTS.answer(ORDER, rejects(OrderRejection.STOCK_REJECTED));
+    PARTICIPANTS.answerFirst(ORDER, losesTheAnswer());
+
+    recordOrder("uncertain-rejected");
+  }
+
+  private void recordTransfer(String name) throws IOException {
+    save(TransferWorkflow.idFor(startTransfer()), "", name);
+  }
+
+  private void recordOrder(String name) throws IOException {
+    save(StockOrderWorkflow.idFor(startStockOrder()), "stock-order", name);
+  }
+
+  private void save(String workflowId, String directory, String name) throws IOException {
+    awaitWorkflow(workflowId, WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED);
     var history =
         temporal
-            .fetchHistory(TransferWorkflow.idFor(id))
+            .fetchHistory(workflowId)
             .toJson(true)
             // Süreç numarası ve bilgisayar adı depoya girmesin.
             .replaceAll("\\d+@[\\w.-]+", "1@recorder");
     var file = "%s-%s.json".formatted(System.getProperty("histories.version"), name);
     Files.writeString(
-        Path.of("src/test/resources/histories", file),
+        Path.of("src/test/resources/histories", directory, file),
         history + "\n",
         StandardOpenOption.CREATE_NEW);
   }

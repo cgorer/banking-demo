@@ -64,10 +64,7 @@ class StockOrderHappyPathIT extends WorkflowScenario {
   }
 
   private UUID runToCompletion() {
-    var response =
-        transfers.createStockOrder(UUID.randomUUID().toString(), SENDER, "THYAO", 3, "123.45");
-    assertThat(response.status()).isEqualTo(202);
-    var id = UUID.fromString(response.json("/orderId"));
+    var id = startStockOrder();
     awaitWorkflow("stock-order-" + id, WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED);
     return id;
   }

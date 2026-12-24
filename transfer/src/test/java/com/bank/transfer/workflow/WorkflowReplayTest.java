@@ -20,12 +20,14 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * Kayıtlı havale geçmişlerini güncel workflow koduyla yeniden oynatır (AC-43). Düşerse değişiklik
- * yayınlandığında süren havaleler durur; ne yapılacağı {@code histories/README.md} içindedir.
+ * Kayıtlı havale ve hisse emri geçmişlerini güncel workflow koduyla yeniden oynatır (AC-43).
+ * Düşerse değişiklik yayınlandığında süren işlemler durur; ne yapılacağı {@code
+ * histories/README.md} içindedir.
  */
 class WorkflowReplayTest {
 
   private static final Path HISTORIES = Path.of("src/test/resources/histories");
+  private static final Path STOCK_ORDERS = HISTORIES.resolve("stock-order");
 
   /**
    * Dosya adının söylediği yolun gerçekten kaydedildiğini, geçilen adımlar gösterir. Hepsi fraud ve
@@ -45,16 +47,28 @@ class WorkflowReplayTest {
     "v2-uncertain-rejected, SendPayment ResolvePayment ReleaseHold Reject",
   })
   void ac43_everyKindOfTransferIsRecorded(String name, String steps) throws IOException {
-    var history = Files.readString(HISTORIES.resolve(name + ".json"));
-
-    var events = WorkflowExecutionHistory.fromJson(history).getEvents();
-
-    assertThat(
-            events.stream()
-                .filter(HistoryEvent::hasActivityTaskScheduledEventAttributes)
-                .map(event -> event.getActivityTaskScheduledEventAttributes().getActivityType())
-                .map(ActivityType::getName))
+    assertThat(stepsOf(HISTORIES.resolve(name + ".json")))
         .containsExactly(("CheckFraud PlaceHold " + steps).split(" "));
+  }
+
+  /** Hepsi bloke ile başlar. */
+  @ParameterizedTest
+  @CsvSource({
+    "v1-completed, PlaceOrder CaptureHold StockOrderComplete",
+    "v1-rejected, PlaceOrder ReleaseHold StockOrderReject",
+    "v1-order-retried, PlaceOrder PlaceOrder CaptureHold StockOrderComplete",
+    "v1-uncertain-executed, PlaceOrder ResolveOrder CaptureHold StockOrderComplete",
+    "v1-uncertain-rejected, PlaceOrder ResolveOrder ReleaseHold StockOrderReject",
+  })
+  void ac43_everyKindOfStockOrderIsRecorded(String name, String steps) throws IOException {
+    assertThat(stepsOf(STOCK_ORDERS.resolve(name + ".json")))
+        .containsExactly(("PlaceOrderHold " + steps).split(" "));
+  }
+
+  @ParameterizedTest
+  @MethodSource("stockOrderHistories")
+  void ac43_recordedStockOrderCanBeReplayed(Path history) {
+    assertThatCode(() -> replay(history, StockOrderWorkflowImpl.class)).doesNotThrowAnyException();
   }
 
   @ParameterizedTest
@@ -77,9 +91,26 @@ class WorkflowReplayTest {
   }
 
   static List<Path> histories() throws IOException {
-    try (var files = Files.list(HISTORIES)) {
+    return historiesIn(HISTORIES);
+  }
+
+  static List<Path> stockOrderHistories() throws IOException {
+    return historiesIn(STOCK_ORDERS);
+  }
+
+  private static List<Path> historiesIn(Path directory) throws IOException {
+    try (var files = Files.list(directory)) {
       return files.filter(file -> file.toString().endsWith(".json")).sorted().toList();
     }
+  }
+
+  private static List<String> stepsOf(Path history) throws IOException {
+    var events = WorkflowExecutionHistory.fromJson(Files.readString(history)).getEvents();
+    return events.stream()
+        .filter(HistoryEvent::hasActivityTaskScheduledEventAttributes)
+        .map(event -> event.getActivityTaskScheduledEventAttributes().getActivityType())
+        .map(ActivityType::getName)
+        .toList();
   }
 
   private static void replay(Path history, Class<?> workflow) throws Exception {
