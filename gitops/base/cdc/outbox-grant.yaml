@@ -1,0 +1,29 @@
+# outbox'ı transfer'in migration'ı oluşturur, izni de ancak sahibi verebilir. İzin migration'da
+# olsaydı `debezium` rolü bulunmayan Compose ve test veritabanlarında düşerdi.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: outbox-grant
+  annotations:
+    kustomize.toolkit.fluxcd.io/force: enabled
+spec:
+  backoffLimit: 10
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: psql
+          image: ghcr.io/cloudnative-pg/postgresql:19.0-minimal-trixie
+          command: ["psql", "-v", "ON_ERROR_STOP=1", "-c", "GRANT SELECT ON outbox TO debezium"]
+          env:
+            - name: PGHOST
+              value: postgres-rw
+            - name: PGDATABASE
+              value: transfer
+            - name: PGUSER
+              value: transfer
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: transfer-password
+                  key: password

@@ -82,3 +82,17 @@ spec:
   login: true
   password:
     mode: generate
+---
+# Yalnızca transfer'in outbox tablosunu okur; tablo iznini base/cdc verir.
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: debezium
+spec:
+  cluster:
+    name: postgres
+  name: debezium
+  login: true
+  replication: true
+  password:
+    mode: generate

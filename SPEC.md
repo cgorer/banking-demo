@@ -976,7 +976,7 @@ Etikette altı servisin de test edilmesinin iki nedeni var: PR'ların karşıla�
 | `contracts/`, kök `pom.xml`, `mvnw`, `.mvn/`, `.github/` | altısı da | altısı da |
 | `Dockerfile`, `.dockerignore`, `compose.yaml` | yok | altısı da |
 | `e2e-tests/`, `debezium/` | yok (lint, uçtan uca testleri derler) | yok |
-| `gitops/` | yok (lint, manifestleri denetler) | yok |
+| `gitops/` | yok (lint, manifestleri denetler) | `gitops/debezium-plugin/` değişirse yalnızca Debezium eklentisi |
 | `*.md`, `tasks/`, `kafka-ui/`, `redocly.yaml`, `.gitignore` | yok | yok |
 | Listede olmayan her dosya | altısı da | altısı da |
 
@@ -1286,6 +1286,8 @@ Depo herkese açıktır, içine parola konmaz. Her rol bir `DatabaseRole` kayna�
 - `transfer.events`, `stock-order.events` ve DLT topic'leri `KafkaTopic` olarak yazılır (olay topic'leri 3 partition).
 - Debezium eklentisi, bizim yayınladığımız küçük bir imajdan Kubernetes image volume ile bağlanır. Strimzi'nin kümede imaj derlemesi için registry'ye yazma parolası gerekirdi.
 - **Slot failover'ı:** Okuma konumu PostgreSQL'deki replication slot'tadır. Yeni primary'de bulunması için `synchronizeLogicalDecoding`, `sync_replication_slots`, `hot_standby_feedback` ve Debezium'da `slot.failover=true` gerekir. Yoksa failover'dan sonra olaylar kaybolabilir.
+- **Arka arkaya iki failover** slot'u yine de silebilir: yeni katılan replikada slot, Debezium yeni primary'den okuyana kadar geçicidir ve o replika primary olursa kaybolur. Bu yüzden `snapshot.mode=when_needed` kullanılır: okuma konumu bulunamazsa `outbox` baştan okunur. Satırlar silinmediği için olay kaybolmaz; tekrarları `notification` eler (AC-55).
+- **`outbox` izni** Connect'ten önce çalışan bir `Job` ile verilir. Migration'da olsaydı `debezium` rolü bulunmayan Compose ve testlerde düşerdi.
 - **Bedeli:** Slot güvenliği için bir replika kapalıyken bildirimler bekler (CNPG'nin bilinçli tercihi). Havaleler etkilenmez.
 
 #### 22.3.6 Temporal
@@ -1309,7 +1311,7 @@ Sürümler 2026-12-24'te kontrol edildi. CloudNativePG 1.31 ve Flux 2.10, Kubern
 |---|---|
 | kind / Kubernetes | 0.33.0 / 1.37 |
 | Flux Operator / Flux | 0.65.0 / 2.10.x |
-| CloudNativePG | 1.31.0 (chart 0.30.0); PostgreSQL 18 |
+| CloudNativePG | 1.31.0 (chart 0.30.0); PostgreSQL 19.0 (Compose ve testler 18'dedir) |
 | Strimzi / Kafka | 1.4.0 / 4.4.0 |
 | Temporal | chart 1.10.0, sunucu 1.33.0 |
 | Debezium | 3.8.0.Final |

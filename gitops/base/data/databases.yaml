@@ -1,4 +1,4 @@
-# Veritabanına yalnızca sahibi bağlanabilir; PUBLIC'in iznini CloudNativePG kaldırır.
+# Veritabanına yalnızca sahibi (transfer'e ayrıca Debezium) bağlanabilir; PUBLIC'in iznini CloudNativePG kaldırır.
 apiVersion: postgresql.cnpg.io/v1
 kind: Database
 metadata:
@@ -78,3 +78,6 @@ spec:
     name: postgres
   name: transfer
   owner: transfer
+  permissions:
+    connect:
+      - name: debezium

@@ -11,8 +11,16 @@ spec:
   affinity:
     topologyKey: kubernetes.io/hostname
     podAntiAffinityType: required
+  # Debezium'un okuma konumu replikalarda da tutulur; failover'dan sonra olay atlanmaz.
+  replicationSlots:
+    highAvailability:
+      synchronizeLogicalDecoding: true
   postgresql:
     parameters:
+      sync_replication_slots: "on"
+      hot_standby_feedback: "on"
+      # Debezium uzun süre kapalı kalırsa biriken WAL diski doldurup havaleleri durdurmasın (SPEC 18.3.3).
+      max_slot_wal_keep_size: 1GB
       max_connections: "300"
       # Yeni replika checkpoint'in bitmesini bekler; varsayılan 0.9 onu 4,5 dakikaya yayar.
       checkpoint_completion_target: "0"

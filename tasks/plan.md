@@ -72,9 +72,9 @@ flowchart LR
     140 --> 141
 ```
 
-#1-#20, #32, #33, #43-#53, #58-#64, #69-#77, #131 ve #132 tamamlandı.
+#1-#20, #32, #33, #43-#53, #58-#64, #69-#77 ve #131-#133 tamamlandı.
 
-**Sıradaki görev: #133** (#134 paralel yapılabilir). Aşama 11 (Kubernetes) öne alındı (2026-12-24); #126 ve #127 bekletiliyor, #125'in PR'ı açık. Aşama 1-8 bitti; #91 depo ayarıdır, onay ister ve bu sırayı bekletmez.
+**Sıradaki görev: #134.** Aşama 11 (Kubernetes) öne alındı (2026-12-24); #126 ve #127 bekletiliyor, #125'in PR'ı açık. Aşama 1-8 bitti; #91 depo ayarıdır, onay ister ve bu sırayı bekletmez.
 
 **Paralel yapılabilir:** #11 bitince #12 ile #32; #16 bitince #17, #18 ve #33. #13-#16 aynı workflow kodunu değiştirdiği için sıralıdır. Aşama 8'de #69 bitince #70 ile #71, #71 bitince #73 ile #75 paraleldir; `transfer` geçişleri (#72, #74, #76) sıralıdır. Aşama 7 sıralıdır; her görev bir öncekinin kanıtına dayanır. #44 bitince #45 ve #48, #61 de bitince #47 paraleldir.
 
@@ -114,7 +114,7 @@ Kaynak: `SPEC.md` 22. bölüm. Birlikte denenmemiş parçalar (senkron PostgreSQ
 10. [#140](https://github.com/huseyinbabal/banking-demo/issues/140) rc testing'e, kararlı sürüm prod'a kendiliğinden çıkar (önce: #139)
 11. [#141](https://github.com/huseyinbabal/banking-demo/issues/141) sıfırdan kurulum, README ve spec (önce: #140)
 
-Kontrol noktası 1 (#133 ve #134 sonrası): failover'da commit edilmiş satır ve olay kaybolmaz. Kaybolursa servislere geçilmez, 22.3.3 ve 22.3.5 yeniden kararlaştırılır.
+Kontrol noktası 1 (#133 ve #134 sonrası): failover'da commit edilmiş satır ve olay kaybolmaz. İlk denemede arka arkaya failover'lar slot'u sildi, connector durdu; `when_needed` eksik olayları geri getirdi. Düzeltmeden sonraki tekrar denemesi depo sahibinin kararıyla #138'e bırakıldı (2026-12-24); servislere geçiş onu beklemez.
 
 Kontrol noktası 2 (#136): `v1.0.0-rc.1` etiketini göndermek ve paketleri herkese açmak depo sahibinin onayıyladır; açma geri alınamaz.
 
@@ -276,7 +276,7 @@ Denenmemiş tasarım kararları:
 
 | Risk | Etki | Önlem |
 |---|---|---|
-| Failover'dan sonra Debezium'un slot'u bulamaması ya da olay atlaması | Yüksek | #133 servislerden önce, geçici tabloyla ve tekrarlanarak kanıtlar. |
+| Failover'dan sonra Debezium'un slot'u bulamaması ya da olay atlaması | Yüksek | Slot replikalara kopyalanır, kaybolursa `outbox` baştan okunur. #138 tekrarlanan failover'larla kanıtlar. |
 | Docker Desktop'ın belleğinin iki ortama yetmemesi | Orta | #139 ölçer; en az 32 GB verilir, yetmezse `testing` küçültülür (22.6). |
 | Kopan bağlantıyı "işlenmedi" saymanın commit edilmiş bir blokeyi gizlemesi | Yüksek | #135 commit anındaki kopmayı belirsiz bırakır ve ayrıca sınar. |
 | Üretilen contract testlerinin hiç çalışmadığı hâlde derlemenin yeşil kalması | Yüksek | AC-84, #125'te art arda koşularak denenir. |
