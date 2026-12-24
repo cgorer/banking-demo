@@ -22,7 +22,6 @@ import com.bank.transfer.client.CallOutcome.Success;
 import com.bank.transfer.client.CallOutcome.Unknown;
 import com.bank.transfer.domain.Amount;
 import com.bank.transfer.domain.Iban;
-import com.bank.transfer.domain.TransferOrder;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
 import java.util.List;
@@ -49,11 +48,8 @@ import org.springframework.test.context.DynamicPropertySource;
 @SpringBootTest(classes = ParticipantConfig.class, webEnvironment = WebEnvironment.NONE)
 class AccountClientIT {
 
-  private static final TransferOrder ORDER =
-      new TransferOrder(
-          new Iban("TR060006200000000000001001"),
-          new Iban("TR540006400000000000002001"),
-          Amount.parse("100"));
+  private static final Iban IBAN = new Iban("TR060006200000000000001001");
+  private static final Amount AMOUNT = Amount.parse("100");
 
   private static final FakeGrpcServer SERVER = new FakeGrpcServer(new FakeHolds());
 
@@ -89,7 +85,7 @@ class AccountClientIT {
   void placedHoldIsSuccessAndTheRequestCarriesTheSender() {
     answer = PlaceHoldResponse.newBuilder().setPlaced(Placed.getDefaultInstance()).build();
 
-    assertThat(account.hold(id, ORDER)).isEqualTo(new Success());
+    assertThat(account.hold(id, IBAN, AMOUNT)).isEqualTo(new Success());
 
     assertThat(received)
         .isEqualTo(
@@ -107,7 +103,7 @@ class AccountClientIT {
   void rejectionKeepsItsCode(Rejection rejection) {
     answer = PlaceHoldResponse.newBuilder().setRejection(rejection).build();
 
-    assertThat(account.hold(id, ORDER)).isEqualTo(new Rejected(422, rejection.name()));
+    assertThat(account.hold(id, IBAN, AMOUNT)).isEqualTo(new Rejected(422, rejection.name()));
   }
 
   @Test
@@ -136,7 +132,7 @@ class AccountClientIT {
             PlaceHoldResponse.newBuilder().setRejection(Rejection.REJECTION_UNSPECIFIED),
             PlaceHoldResponse.newBuilder().setRejectionValue(99))) {
       answer = unclear.build();
-      assertThat(account.hold(id, ORDER)).isInstanceOf(Unknown.class);
+      assertThat(account.hold(id, IBAN, AMOUNT)).isInstanceOf(Unknown.class);
     }
     answer = CaptureHoldResponse.getDefaultInstance();
     assertThat(account.capture(id)).isInstanceOf(Unknown.class);
@@ -172,7 +168,7 @@ class AccountClientIT {
 
   private List<Supplier<CallOutcome>> allCalls() {
     return List.of(
-        () -> account.hold(id, ORDER), () -> account.capture(id), () -> account.release(id));
+        () -> account.hold(id, IBAN, AMOUNT), () -> account.capture(id), () -> account.release(id));
   }
 
   private static final class FakeHolds extends HoldServiceGrpc.HoldServiceImplBase {

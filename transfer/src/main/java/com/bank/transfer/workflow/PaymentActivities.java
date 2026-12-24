@@ -12,9 +12,6 @@ public interface PaymentActivities {
   Set<FailureCode> REJECTIONS =
       Set.of(FailureCode.RECEIVER_ACCOUNT_CLOSED, FailureCode.FAST_REJECTED);
 
-  /** İsteğin karşı tarafta kesinlikle işlenmediğini bildiren hatanın türü. */
-  String NOT_PROCESSED = "NOT_PROCESSED";
-
   /**
    * Ödemeyi karşı bankaya gönderir. Temporal bunu asla kendiliğinden tekrarlamamalıdır: sonucu
    * belirsiz bir gönderimden sonra önce sorgu yapılır (SPEC-temporal 3.4).

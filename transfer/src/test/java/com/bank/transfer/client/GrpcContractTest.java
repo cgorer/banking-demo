@@ -9,6 +9,9 @@ import com.bank.fastgateway.v1.PaymentRejection;
 import com.bank.fastgateway.v1.PaymentServiceGrpc;
 import com.bank.fraud.v1.CheckTransferResponse;
 import com.bank.fraud.v1.FraudServiceGrpc;
+import com.bank.stock.v1.GetOrderResponse;
+import com.bank.stock.v1.OrderRejection;
+import com.bank.stock.v1.OrderServiceGrpc;
 import com.bank.transfer.domain.FailureCode;
 import com.google.protobuf.Descriptors.Descriptor;
 import com.google.protobuf.Descriptors.EnumDescriptor;
@@ -29,7 +32,8 @@ class GrpcContractTest {
     return Stream.of(
             HoldServiceGrpc.getServiceDescriptor(),
             FraudServiceGrpc.getServiceDescriptor(),
-            PaymentServiceGrpc.getServiceDescriptor())
+            PaymentServiceGrpc.getServiceDescriptor(),
+            OrderServiceGrpc.getServiceDescriptor())
         .map(ServiceDescriptor::getMethods)
         .flatMap(methods -> methods.stream())
         .map(method -> (ProtoMethodDescriptorSupplier) method.getSchemaDescriptor())
@@ -40,11 +44,12 @@ class GrpcContractTest {
     return Stream.of(
         PlaceHoldResponse.Rejection.getDescriptor(),
         CheckTransferResponse.Rejection.getDescriptor(),
-        PaymentRejection.getDescriptor());
+        PaymentRejection.getDescriptor(),
+        OrderRejection.getDescriptor());
   }
 
   @Test
-  void definesTheSixCalls() {
+  void definesTheEightCalls() {
     assertThat(methods().map(MethodDescriptor::getFullName))
         .containsExactlyInAnyOrder(
             "bank.account.v1.HoldService.PlaceHold",
@@ -52,7 +57,9 @@ class GrpcContractTest {
             "bank.account.v1.HoldService.ReleaseHold",
             "bank.fraud.v1.FraudService.CheckTransfer",
             "bank.fastgateway.v1.PaymentService.SendPayment",
-            "bank.fastgateway.v1.PaymentService.GetPayment");
+            "bank.fastgateway.v1.PaymentService.GetPayment",
+            "bank.stock.v1.OrderService.PlaceOrder",
+            "bank.stock.v1.OrderService.GetOrder");
   }
 
   /** Bütün alanları {@code result} içinde olmayan cevapta, boş mesaj başarı sanılabilirdi. */
@@ -69,11 +76,13 @@ class GrpcContractTest {
 
   @ParameterizedTest
   @MethodSource("methods")
-  void requestsCarryOnlyText(MethodDescriptor method) {
+  void requestsCarryTheirIdAndOnlyTextExceptTheQuantity(MethodDescriptor method) {
     Descriptor request = method.getInputType();
 
-    assertThat(request.findFieldByName("transfer_id")).isNotNull();
-    assertThat(request.getFields()).allMatch(field -> field.getJavaType() == JavaType.STRING);
+    assertThat(request.getFields().getFirst().getName()).isIn("transfer_id", "order_id");
+    assertThat(request.getFields())
+        .filteredOn(field -> !field.getName().equals("quantity"))
+        .allMatch(field -> field.getJavaType() == JavaType.STRING);
   }
 
   /** Ret kodunun adı müşteriye dönen {@code failureCode} olur. */
@@ -87,7 +96,8 @@ class GrpcContractTest {
   }
 
   @Test
-  void paymentLookupCanSayNotFound() {
+  void lookupsCanSayNotFound() {
+    assertThat(GetOrderResponse.getDescriptor().findFieldByName("not_found")).isNotNull();
     assertThat(GetPaymentResponse.getDescriptor().findFieldByName("not_found")).isNotNull();
   }
 }

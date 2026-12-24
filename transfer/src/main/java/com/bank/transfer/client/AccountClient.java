@@ -5,9 +5,11 @@ import com.bank.account.v1.HoldServiceGrpc;
 import com.bank.account.v1.PlaceHoldRequest;
 import com.bank.account.v1.ReleaseHoldRequest;
 import com.bank.transfer.client.CallOutcome.Success;
-import com.bank.transfer.domain.TransferOrder;
+import com.bank.transfer.domain.Amount;
+import com.bank.transfer.domain.Iban;
 import java.util.UUID;
 
+/** {@code transferId}, havalenin ya da hisse emrinin kimliğidir (SPEC-hisse 4.3). */
 public class AccountClient {
 
   private final ParticipantGrpc grpc;
@@ -16,12 +18,12 @@ public class AccountClient {
     this.grpc = grpc;
   }
 
-  public CallOutcome hold(UUID transferId, TransferOrder order) {
+  public CallOutcome hold(UUID transferId, Iban iban, Amount amount) {
     var request =
         PlaceHoldRequest.newBuilder()
             .setTransferId(transferId.toString())
-            .setIban(order.senderIban().value())
-            .setAmount(order.amount().toString())
+            .setIban(iban.value())
+            .setAmount(amount.toString())
             .build();
     return grpc.call(
         transferId,

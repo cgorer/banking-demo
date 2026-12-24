@@ -51,6 +51,11 @@ class ParticipantConfig {
         grpc(channels, "fast-gateway", "bank.fastgateway", properties, properties.fastGateway()));
   }
 
+  @Bean
+  StockClient stockClient(GrpcChannelFactory channels, ParticipantProperties properties) {
+    return new StockClient(grpc(channels, "stock", "bank.stock", properties, properties.stock()));
+  }
+
   /** Kanalın adresi {@code spring.grpc.client.channel.<ad>.target}'dır; kanalı Spring kapatır. */
   private static ParticipantGrpc grpc(
       GrpcChannelFactory channels,

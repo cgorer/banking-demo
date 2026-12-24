@@ -22,6 +22,12 @@ import com.bank.fraud.v1.CheckTransferRequest;
 import com.bank.fraud.v1.CheckTransferResponse;
 import com.bank.fraud.v1.CheckTransferResponse.Approved;
 import com.bank.fraud.v1.FraudServiceGrpc;
+import com.bank.stock.v1.GetOrderRequest;
+import com.bank.stock.v1.GetOrderResponse;
+import com.bank.stock.v1.OrderExecuted;
+import com.bank.stock.v1.OrderServiceGrpc;
+import com.bank.stock.v1.PlaceOrderRequest;
+import com.bank.stock.v1.PlaceOrderResponse;
 import com.bank.transfer.client.FakeGrpcServer;
 import io.grpc.Status;
 import io.grpc.stub.ServerCallStreamObserver;
@@ -37,7 +43,7 @@ import java.util.function.Consumer;
 import org.springframework.test.context.DynamicPropertyRegistry;
 
 /**
- * Üç katılımcının yerine geçen gerçek gRPC sunucuları. İstek ve cevabın biçimini {@code
+ * Dört katılımcının yerine geçen gerçek gRPC sunucuları. İstek ve cevabın biçimini {@code
  * contracts/*.proto}'dan üretilen kod korur (AC-38).
  */
 final class FakeParticipants {
@@ -48,6 +54,8 @@ final class FakeParticipants {
   static final String QUERY = "PaymentService/GetPayment";
   static final String CAPTURE = "HoldService/CaptureHold";
   static final String RELEASE = "HoldService/ReleaseHold";
+  static final String ORDER = "OrderService/PlaceOrder";
+  static final String ORDER_QUERY = "OrderService/GetOrder";
 
   static final GrpcAnswer<?> PAYMENT_ACCEPTED =
       replies(
@@ -65,6 +73,7 @@ final class FakeParticipants {
   private final FakeGrpcServer fraud = new FakeGrpcServer(new FakeFraud());
   private final FakeGrpcServer account = new FakeGrpcServer(new FakeHolds());
   private final FakeGrpcServer fast = new FakeGrpcServer(new FakePayments());
+  private final FakeGrpcServer stock = new FakeGrpcServer(new FakeOrders());
   private final Map<String, GrpcAnswer<?>> answers = new ConcurrentHashMap<>();
   private final Map<String, Queue<GrpcAnswer<?>>> firstAnswers = new ConcurrentHashMap<>();
   private final List<Call> calls = new CopyOnWriteArrayList<>();
@@ -84,12 +93,14 @@ final class FakeParticipants {
     registry.add("spring.grpc.client.channel.account.target", account::target);
     registry.add("spring.grpc.client.channel.fraud.target", fraud::target);
     registry.add("spring.grpc.client.channel.fast-gateway.target", fast::target);
+    registry.add("spring.grpc.client.channel.stock.target", stock::target);
   }
 
   void shutdown() {
     fraud.close();
     account.close();
     fast.close();
+    stock.close();
   }
 
   /** Her katılımcı her çağrıya olumlu cevap verir. */
@@ -115,6 +126,18 @@ final class FakeParticipants {
             ReleaseHoldResponse.newBuilder().setReleased(Released.getDefaultInstance()).build()));
     answer(PAYMENT, PAYMENT_ACCEPTED);
     answer(QUERY, PAYMENT_NOT_FOUND);
+    answer(
+        ORDER,
+        replies(
+            PlaceOrderResponse.newBuilder()
+                .setExecuted(OrderExecuted.getDefaultInstance())
+                .build()));
+    answer(
+        ORDER_QUERY,
+        replies(
+            GetOrderResponse.newBuilder()
+                .setNotFound(GetOrderResponse.NotFound.getDefaultInstance())
+                .build()));
   }
 
   void answer(String operation, GrpcAnswer<?> answer) {
@@ -173,6 +196,15 @@ final class FakeParticipants {
   /** Çağrı katılımcıya ulaştığında, cevap dönmeden önce çalışır. */
   void onCall(Consumer<Call> observer) {
     this.observer = observer;
+  }
+
+  /** İsteğin içeriği, protobuf'ın metin biçiminde. */
+  String requestOf(UUID transferId, String operation) {
+    return calls.stream()
+        .filter(call -> call.transferId().equals(transferId) && call.operation().equals(operation))
+        .map(Call::body)
+        .findFirst()
+        .orElseThrow();
   }
 
   List<String> callsFor(UUID transferId) {
@@ -239,6 +271,19 @@ final class FakeParticipants {
     @Override
     public void getPayment(GetPaymentRequest request, StreamObserver<GetPaymentResponse> response) {
       respond(QUERY, request.getTransferId(), request, response, fast, "bank.fastgateway");
+    }
+  }
+
+  private final class FakeOrders extends OrderServiceGrpc.OrderServiceImplBase {
+
+    @Override
+    public void placeOrder(PlaceOrderRequest request, StreamObserver<PlaceOrderResponse> response) {
+      respond(ORDER, request.getOrderId(), request, response, stock, "bank.stock");
+    }
+
+    @Override
+    public void getOrder(GetOrderRequest request, StreamObserver<GetOrderResponse> response) {
+      respond(ORDER_QUERY, request.getOrderId(), request, response, stock, "bank.stock");
     }
   }
 }

@@ -28,6 +28,8 @@ spring:
           target: dns:///localhost:9282
         fast-gateway:
           target: dns:///localhost:9382
+        stock:
+          target: dns:///localhost:9582
   temporal:
     connection:
       target: localhost:7233
@@ -45,6 +47,8 @@ participants:
   fraud:
     response-timeout: 2s
   fast-gateway:
+    response-timeout: 5s
+  stock:
     response-timeout: 5s
 
 management:

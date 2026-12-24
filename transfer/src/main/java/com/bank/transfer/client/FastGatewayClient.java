@@ -38,26 +38,26 @@ public class FastGatewayClient {
   }
 
   /** Sonucu belirsiz bir gönderimden sonra karşı bankanın kararını sorar. */
-  public PaymentLookup query(UUID transferId) {
+  public DecisionLookup query(UUID transferId) {
     return grpc.call(
         transferId,
         PaymentServiceGrpc.getGetPaymentMethod(),
         GetPaymentRequest.newBuilder().setTransferId(transferId.toString()).build(),
         FastGatewayClient::lookup,
         // Hata, ayrıntılı bile olsa, saklanmış bir karar değildir.
-        failure -> new PaymentLookup.NoAnswer(failure.toString()));
+        failure -> new DecisionLookup.NoAnswer(failure.toString()));
   }
 
-  private static PaymentLookup lookup(GetPaymentResponse answer) {
+  private static DecisionLookup lookup(GetPaymentResponse answer) {
     return switch (answer.getResultCase()) {
-      case ACCEPTED -> new PaymentLookup.Accepted();
+      case ACCEPTED -> new DecisionLookup.Accepted();
       case REJECTION ->
           GrpcOutcomeClassifier.classifyRejection(answer.getRejection())
                   instanceof Rejected(var status, var code)
-              ? new PaymentLookup.Rejected(code)
-              : new PaymentLookup.NoAnswer("Tanınmayan ret: " + answer.getRejection());
-      case NOT_FOUND -> new PaymentLookup.NotFound();
-      case RESULT_NOT_SET -> new PaymentLookup.NoAnswer("Cevap sonuç taşımıyor");
+              ? new DecisionLookup.Rejected(code)
+              : new DecisionLookup.NoAnswer("Tanınmayan ret: " + answer.getRejection());
+      case NOT_FOUND -> new DecisionLookup.NotFound();
+      case RESULT_NOT_SET -> new DecisionLookup.NoAnswer("Cevap sonuç taşımıyor");
     };
   }
 }

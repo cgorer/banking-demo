@@ -3,6 +3,7 @@ package com.bank.transfer.workflow;
 import static com.bank.transfer.workflow.FakeParticipants.CAPTURE;
 import static com.bank.transfer.workflow.FakeParticipants.FRAUD_CHECK;
 import static com.bank.transfer.workflow.FakeParticipants.HOLD;
+import static com.bank.transfer.workflow.FakeParticipants.ORDER;
 import static com.bank.transfer.workflow.FakeParticipants.PAYMENT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -79,6 +80,7 @@ class WorkflowStarterIT {
     applications.forEach(ConfigurableApplicationContext::close);
     temporal.stop();
     jdbc.sql("DELETE FROM transfer").update();
+    jdbc.sql("DELETE FROM stock_order").update();
   }
 
   @Test
@@ -91,6 +93,26 @@ class WorkflowStarterIT {
     temporal.start();
     awaitCompleted(id);
     assertEachStepRanOnce(id);
+  }
+
+  @Test
+  void ac39_stockOrderAcceptedWhileTemporalIsDownCompletesOnceItIsUp() {
+    var orders = clientOf(startApplication());
+
+    var response =
+        orders.createStockOrder(
+            UUID.randomUUID().toString(), "TR060006200000000000001001", "THYAO", 2, "100.00");
+
+    assertThat(response.status()).isEqualTo(202);
+    var id = UUID.fromString(response.json("/orderId"));
+    assertThat(orders.getStockOrder(id.toString()).json("/status")).isEqualTo("PENDING");
+
+    temporal.start();
+
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .until(() -> orders.getStockOrder(id.toString()).json("/status").equals("COMPLETED"));
+    assertThat(PARTICIPANTS.callsFor(id)).containsExactly(HOLD, ORDER, CAPTURE);
   }
 
   /** Bağlantı kabul edilir ama cevap gelmez; reddedilen bağlantıdan daha uzun bekletir. */

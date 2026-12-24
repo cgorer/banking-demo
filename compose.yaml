@@ -111,6 +111,7 @@ services:
       SPRING_GRPC_CLIENT_CHANNEL_ACCOUNT_TARGET: dns:///account:9182
       SPRING_GRPC_CLIENT_CHANNEL_FRAUD_TARGET: dns:///fraud:9282
       SPRING_GRPC_CLIENT_CHANNEL_FASTGATEWAY_TARGET: dns:///fast-gateway:9382
+      SPRING_GRPC_CLIENT_CHANNEL_STOCK_TARGET: dns:///stock:9582
     ports:
       - "127.0.0.1:8082:8082"
     depends_on:

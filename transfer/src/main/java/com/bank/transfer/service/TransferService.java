@@ -32,7 +32,7 @@ public class TransferService {
     var id = UUID.randomUUID();
     if (transfers.saveIfKeyIsNew(key, id, order)) {
       log.info("Havale alındı transferId={}", id);
-      workflows.start(id);
+      workflows.startTransfer(id);
     }
     var transfer = transfers.getByKey(key);
     if (!transfer.order().equals(order)) {

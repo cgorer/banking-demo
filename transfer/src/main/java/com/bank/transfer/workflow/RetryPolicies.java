@@ -18,17 +18,17 @@ final class RetryPolicies {
   private static final Duration LONGEST_WAIT = Duration.ofMinutes(5);
 
   /**
-   * Vazgeçilmeyen adımların (capture, release, FAST sonucu) uyarıdan önceki 10 denemesi: 2 sn'den 5
-   * dk'ya büyüyen aralıklarla, yaklaşık 14 dakika.
+   * Vazgeçilmeyen adımların (capture, release, belirsiz pivot) uyarıdan önceki 10 denemesi: 2
+   * sn'den 5 dk'ya büyüyen aralıklarla, yaklaşık 14 dakika.
    */
   static final ActivityOptions HOLD_CHANGE = untilAlert(Duration.ofSeconds(5));
 
-  static final ActivityOptions PAYMENT_RESOLUTION = untilAlert(Duration.ofSeconds(15));
+  static final ActivityOptions PIVOT_RESOLUTION = untilAlert(Duration.ofSeconds(15));
 
   /** Aynı adımların uyarıdan sonraki denemeleri: 5 dk arayla, kesin cevap gelene kadar. */
   static final ActivityOptions HOLD_CHANGE_AFTER_ALERT = afterAlert(Duration.ofSeconds(5));
 
-  static final ActivityOptions PAYMENT_RESOLUTION_AFTER_ALERT = afterAlert(Duration.ofSeconds(15));
+  static final ActivityOptions PIVOT_RESOLUTION_AFTER_ALERT = afterAlert(Duration.ofSeconds(15));
 
   /** Uyarı ile sonraki deneme arasındaki bekleme; aralık uyarı yüzünden kısalmaz. */
   static final Duration WAIT_AFTER_ALERT = LONGEST_WAIT;
@@ -40,13 +40,13 @@ final class RetryPolicies {
           backoff(Duration.ofSeconds(1)).setMaximumInterval(LONGEST_WAIT).setMaximumAttempts(10));
 
   /**
-   * Temporal FAST gönderimini asla kendisi tekrarlamaz (SPEC-temporal 3.4). Tekrara, önceki
-   * denemenin sonucuna bakarak workflow karar verir.
+   * Temporal pivotu (FAST gönderimi, hisse emri) asla kendisi tekrarlamaz (SPEC-temporal 3.4).
+   * Tekrara, önceki denemenin sonucuna bakarak workflow karar verir.
    */
-  static final ActivityOptions PAYMENT = singleAttempt(Duration.ofSeconds(8));
+  static final ActivityOptions PIVOT = singleAttempt(Duration.ofSeconds(8));
 
-  /** FAST gönderimleri arasındaki beklemeler; ilk gönderimle birlikte 5 deneme eder. */
-  static final List<Duration> PAYMENT_WAITS =
+  /** Pivot denemeleri arasındaki beklemeler; ilkiyle birlikte 5 deneme eder. */
+  static final List<Duration> PIVOT_WAITS =
       List.of(
           Duration.ofSeconds(2),
           Duration.ofSeconds(4),
@@ -54,7 +54,7 @@ final class RetryPolicies {
           Duration.ofSeconds(16));
 
   /** Müşterinin gördüğü durumun yazılması; başarana kadar denenir. */
-  static final ActivityOptions TRANSFER_RECORD =
+  static final ActivityOptions OUTCOME_RECORD =
       options(
           Duration.ofSeconds(5),
           backoff(Duration.ofSeconds(1)).setMaximumInterval(Duration.ofMinutes(1)));
