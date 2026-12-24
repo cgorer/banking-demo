@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -57,6 +58,24 @@ class CrashIT extends BankingScenario {
         .containsExactly("CAPTURED");
   }
 
+  /** Diğer iki örneğe giden bağlantılar sağlam kalsa da dönen örnek yeniden iş almalıdır. */
+  @Test
+  void ac66_restartedAccountInstanceGetsCallsAgain() {
+    var customer = bank.openAccount("100000.00");
+    var receiver = bank.receiverThat("{\"mode\":\"ACCEPT\"}");
+    // Üç transfer örneği de bağlanmış olmalı; ilk kez bağlanan, dönen örneği zaten görür.
+    completeTransfers(30, customer, receiver);
+    bank.account.killOneInstance();
+    // JVM çözdüğü adresi 30 sn saklar. Daha kısa kesintide transfer örneği zaten unutmaz.
+    var outageEnds = System.nanoTime() + Duration.ofSeconds(45).toNanos();
+    while (System.nanoTime() < outageEnds) {
+      completeTransfers(1, customer, receiver);
+    }
+    bank.startStopped();
+
+    awaitCallsOnEveryAccountInstance(customer, receiver, Duration.ofSeconds(90));
+  }
+
   /** Biri Temporal kapanmadan önce başlamış, diğeri kapalıyken alınmış iki havale. */
   @Test
   void ac39_transfersContinueWhenTemporalIsBack() {
@@ -78,5 +97,10 @@ class CrashIT extends BankingScenario {
     assertThat(paymentsFrom(otherSender)).isEqualTo("1");
     assertBalance(sender, "900.00", "0.00");
     assertBalance(otherSender, "900.00", "0.00");
+  }
+
+  private void completeTransfers(int count, String customer, String receiver) {
+    var ids = Stream.generate(() -> startTransfer(customer, receiver)).limit(count).toList();
+    ids.forEach(id -> awaitStatus(id, "COMPLETED", Duration.ofSeconds(30)));
   }
 }

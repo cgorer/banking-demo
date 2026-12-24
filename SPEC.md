@@ -914,7 +914,7 @@ Yeniler:
 - **AC-63** Karşı banka ödemeyi kaydettikten sonra bağlantı koparsa havale belirsiz sayılır: bloke kalkmaz, önce sorgu yapılır, tek ödemeyle `COMPLETED` olur.
 - **AC-64** FAST kapalıyken gönderilen havale 5 denemeden sonra `FAST_UNAVAILABLE` olur ve bloke kalkar; "bağlanılamadı" belirsizlik sayılmaz.
 - **AC-65** Katılımcı 1 dakika kapalı kalıp açılınca sonraki ilk deneme ona ulaşır.
-- **AC-66** Birden çok `account` örneği varken çağrılar hepsine dağılır.
+- **AC-66** Birden çok `account` örneği varken çağrılar hepsine dağılır; ölüp dönen örnek de yeniden çağrı alır.
 - **AC-67** Kütüphanenin ürettiği hiçbir hata ret sayılmaz: ayrıntısız her gRPC hata kodu için FAST adımında release çağrılmaz.
 - **AC-68** `v1-*` ve `v2-*` geçmişleri değişmeden oynatılır; REST'li sürümle başlamış bir havale gRPC'li sürümle tamamlanır.
 
@@ -1298,7 +1298,7 @@ Depo herkese açıktır, içine parola konmaz. Her rol bir `DatabaseRole` kayna�
 
 #### 22.3.7 Servisler
 
-- **gRPC katılımcıları headless Service'tir.** Normal Service tek IP verir; `transfer` tek bağlantı açar ve bütün çağrılar tek `account` pod'una giderdi. Headless adres bütün pod'ları döner, `round_robin` dağıtır (19.3.4).
+- **gRPC katılımcıları headless Service'tir.** Normal Service tek IP verir; `transfer` tek bağlantı açar ve bütün çağrılar tek `account` pod'una giderdi. Headless adres bütün pod'ları döner, `round_robin` dağıtır (19.3.4). `transfer` adresleri yalnızca bir bağlantı kopunca yeniden sorar; sonradan açılan pod fark edilsin diye `account` bağlantıları 30 sn'de bir yeniler (`max-age`).
 - **Sağlık:** `readiness` ve `liveness` Actuator'ın kendi gruplarıdır, veritabanına bakmaz. Baksaydı kısa bir veritabanı kesintisi bütün pod'ları yeniden başlatırdı; servis o sırada `503` / `TEMPORARILY_UNAVAILABLE` dönmeyi zaten bilir.
 - **Kapanma:** Pod'a süren activity'leri bitirmesi için en az 45 sn verilir; `transfer` 30 sn bekler.
 - **Dağılım:** Bir servisin, PostgreSQL'in ve Kafka'nın kopyaları ayrı düğümlere yerleşir.

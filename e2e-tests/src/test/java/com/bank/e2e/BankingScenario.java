@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.UUID;
 
 /** Uçtan uca testlerin ortak ortamı ve paranın yerini soran kontroller. */
@@ -19,6 +20,21 @@ abstract class BankingScenario {
         bank.transfer.createTransfer(UUID.randomUUID().toString(), sender, receiver, "100.00");
     assertThat(created.status()).isEqualTo(202);
     return created.json("/transferId");
+  }
+
+  /** Hesapta havaleler boyunca yetecek para olmalıdır. */
+  void awaitCallsOnEveryAccountInstance(String sender, String receiver, Duration atMost) {
+    var ids = new ArrayList<String>();
+    await()
+        .atMost(atMost)
+        .pollInterval(Duration.ofSeconds(1))
+        .untilAsserted(() -> {
+          ids.add(startTransfer(sender, receiver));
+          assertThat(bank.account.logsOfInstances())
+              .hasSize(3)
+              .allMatch(logs -> ids.stream().anyMatch(id -> logs.contains("[" + id + "]")));
+        });
+    ids.forEach(id -> awaitStatus(id, "COMPLETED", Duration.ofSeconds(15)));
   }
 
   void awaitStatus(String transferId, String status, Duration atMost) {
