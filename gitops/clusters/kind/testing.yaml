@@ -102,6 +102,8 @@ metadata:
   namespace: flux-system
 spec:
   dependsOn:
+    # Mesh'teki pod'un ağı ztunnel hazır olmadan kurulamaz.
+    - name: mesh
     - name: testing-data
     - name: testing-temporal
   interval: 10m

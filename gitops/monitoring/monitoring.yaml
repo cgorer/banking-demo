@@ -1,0 +1,83 @@
+# SPEC 22.3.8. Kiali mesh'in trafiğini buradan okur; Grafana kümenin hazır panolarını gösterir.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: kube-prometheus-stack
+  namespace: monitoring
+spec:
+  interval: 1h
+  url: oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack
+  ref:
+    tag: 96.9.5
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: monitoring
+  namespace: monitoring
+spec:
+  interval: 10m
+  chartRef:
+    kind: OCIRepository
+    name: kube-prometheus-stack
+  driftDetection:
+    mode: enabled
+  install:
+    crds: CreateReplace
+    strategy:
+      name: RetryOnFailure
+  upgrade:
+    crds: CreateReplace
+    strategy:
+      name: RetryOnFailure
+  values:
+    fullnameOverride: monitoring
+    cleanPrometheusOperatorObjectNames: true
+    # Alarm kapsam dışıdır.
+    alertmanager:
+      enabled: false
+    # kind bunları yalnızca düğümün kendi içinden dinler; açık kalsalar hep "çalışmıyor" görünürler.
+    kubeControllerManager:
+      enabled: false
+    kubeEtcd:
+      enabled: false
+    kubeProxy:
+      enabled: false
+    kubeScheduler:
+      enabled: false
+    prometheus:
+      prometheusSpec:
+        # Veri kalıcı değildir; pod yeniden açılınca geçmiş silinir.
+        retention: 1d
+        scrapeInterval: 15s
+        resources:
+          requests:
+            cpu: 100m
+            memory: 512Mi
+          limits:
+            memory: 1536Mi
+      additionalPodMonitors:
+        ztunnel:
+          namespaceSelector:
+            matchNames:
+              - istio-system
+          selector:
+            matchLabels:
+              app: ztunnel
+          podMetricsEndpoints:
+            - port: ztunnel-stats
+              path: /stats/prometheus
+        istiod:
+          namespaceSelector:
+            matchNames:
+              - istio-system
+          selector:
+            matchLabels:
+              app: istiod
+          podMetricsEndpoints:
+            - port: http-monitoring
