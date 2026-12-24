@@ -7,3 +7,5 @@ resources:
   - postgres.yaml
   - roles.yaml
   - databases.yaml
+  - kafka.yaml
+  - topics.yaml

@@ -1,0 +1,77 @@
+# SPEC 22.3.5. Ayarların Compose'daki karşılığı debezium/transfer-outbox.json'dır.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaConnect
+metadata:
+  name: debezium
+  annotations:
+    strimzi.io/use-connector-resources: "true"
+spec:
+  version: 4.4.0
+  replicas: 1
+  bootstrapServers: kafka-kafka-bootstrap:9092
+  groupId: debezium
+  configStorageTopic: debezium-configs
+  offsetStorageTopic: debezium-offsets
+  statusStorageTopic: debezium-status
+  config:
+    config.storage.replication.factor: 3
+    offset.storage.replication.factor: 3
+    status.storage.replication.factor: 3
+    config.providers: env
+    config.providers.env.class: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+    config.providers.env.param.allowlist.pattern: DEBEZIUM_PASSWORD
+  plugins:
+    - name: debezium
+      artifacts:
+        - type: image
+          reference: ghcr.io/huseyinbabal/banking-demo/debezium-plugin:v1.0.0-rc.1
+  jvmOptions:
+    -Xms: 256m
+    -Xmx: 512m
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 1Gi
+  template:
+    connectContainer:
+      env:
+        - name: DEBEZIUM_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: debezium-password
+              key: password
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaConnector
+metadata:
+  name: transfer-outbox
+  labels:
+    strimzi.io/cluster: debezium
+spec:
+  class: io.debezium.connector.postgresql.PostgresConnector
+  tasksMax: 1
+  autoRestart:
+    enabled: true
+  config:
+    database.hostname: postgres-rw
+    database.port: 5432
+    database.user: debezium
+    database.password: ${env:DEBEZIUM_PASSWORD}
+    database.dbname: transfer
+    topic.prefix: transfer-db
+    plugin.name: pgoutput
+    slot.name: transfer_outbox
+    # Slot replikalara da kopyalanır; yoksa yeni primary'de bulunmaz.
+    slot.failover: true
+    publication.name: transfer_outbox
+    publication.autocreate.mode: disabled
+    table.include.list: public.outbox
+    snapshot.mode: initial
+    transforms: outbox
+    transforms.outbox.type: io.debezium.transforms.outbox.EventRouter
+    transforms.outbox.route.topic.replacement: ${routedByValue}.events
+    transforms.outbox.table.fields.additional.placement: type:header:eventType
+    key.converter: org.apache.kafka.connect.storage.StringConverter
+    value.converter: org.apache.kafka.connect.storage.StringConverter

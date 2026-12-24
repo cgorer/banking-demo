@@ -10,6 +10,7 @@ sys.path.insert(0, str(SCRIPTS))
 from affected_services import SERVICES, to_build, to_test  # noqa: E402
 
 ALL = ["account", "fast-gateway", "fraud", "notification", "stock", "transfer"]
+ALL_IMAGES = ["account", "debezium-plugin", *ALL[1:]]
 
 
 class AffectedServicesTest(unittest.TestCase):
@@ -38,13 +39,13 @@ class AffectedServicesTest(unittest.TestCase):
         ]:
             with self.subTest(file):
                 self.assertEqual(to_test([file]), ALL)
-                self.assertEqual(to_build([file]), ALL)
+                self.assertEqual(to_build([file]), ALL_IMAGES)
 
     def test_image_files_build_every_image_without_testing(self):
         for file in ["Dockerfile", ".dockerignore", "compose.yaml"]:
             with self.subTest(file):
                 self.assertEqual(to_test([file]), [])
-                self.assertEqual(to_build([file, "fraud/pom.xml"]), ALL)
+                self.assertEqual(to_build([file, "fraud/pom.xml"]), ALL_IMAGES)
 
     def test_files_no_service_depends_on_run_nothing(self):
         for file in [
@@ -63,11 +64,17 @@ class AffectedServicesTest(unittest.TestCase):
                 self.assertEqual(to_test([file]), [])
                 self.assertEqual(to_build([file]), [])
 
+    def test_plugin_folder_builds_only_the_plugin(self):
+        files = ["gitops/debezium-plugin/Dockerfile", "gitops/operators/strimzi.yaml"]
+        self.assertEqual(to_test(files), [])
+        self.assertEqual(to_build(files), ["debezium-plugin"])
+        self.assertEqual(to_build([*files, "fraud/pom.xml"]), ["debezium-plugin", "fraud"])
+
     def test_unknown_file_runs_everything(self):
         for file in ["loan/pom.xml", "yeni.txt", "accounting/A.java", "docs/Dockerfile"]:
             with self.subTest(file):
                 self.assertEqual(to_test([file, "SPEC.md"]), ALL)
-                self.assertEqual(to_build([file, "SPEC.md"]), ALL)
+                self.assertEqual(to_build([file, "SPEC.md"]), ALL_IMAGES)
 
     def test_no_change_runs_nothing(self):
         self.assertEqual(to_test([]), [])
@@ -96,14 +103,14 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(self.run_with(names), 'services=["fraud"]\nimages=["fraud"]\n')
 
     def test_services_and_images_can_differ(self):
-        expected = f"services=[]\nimages={json.dumps(ALL)}\n"
+        expected = f"services=[]\nimages={json.dumps(ALL_IMAGES)}\n"
         self.assertEqual(self.run_with(b"Dockerfile\0"), expected)
 
     def test_no_change_is_an_empty_list(self):
         self.assertEqual(self.run_with(b""), "services=[]\nimages=[]\n")
 
     def test_all_ignores_the_changes(self):
-        expected = f"services={json.dumps(ALL)}\nimages={json.dumps(ALL)}\n"
+        expected = f"services={json.dumps(ALL)}\nimages={json.dumps(ALL_IMAGES)}\n"
         self.assertEqual(self.run_with(b"", "--all"), expected)
 
 
