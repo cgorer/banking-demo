@@ -1,6 +1,6 @@
 # Uygulama Planı: FAST Havale Sistemi — V1
 
-Kaynak spec: `SPEC.md` ve onu değiştiren `SPEC-temporal.md` (metinde "T"; çelişirlerse o geçerlidir). Aşama 6: `SPEC-hisse.md`. Aşama 7: `SPEC.md` 18. bölüm. Aşama 8: `SPEC.md` 19. bölüm. Aşama 9: `SPEC.md` 20. bölüm
+Kaynak spec: `SPEC.md` ve onu değiştiren `SPEC-temporal.md` (metinde "T"; çelişirlerse o geçerlidir). Aşama 6: `SPEC-hisse.md`. Aşama 7: `SPEC.md` 18. bölüm. Aşama 8: `SPEC.md` 19. bölüm. Aşama 9: `SPEC.md` 20. bölüm. Aşama 10: `SPEC.md` 21. bölüm
 
 Görevler GitHub Issues'da izlenir: [huseyinbabal/banking-demo](https://github.com/huseyinbabal/banking-demo/issues). Durum, kabul kriterleri ve doğrulama adımları oradadır; bu dosya yalnızca sırayı, teknik kararları ve riskleri tutar. `tasks/todo.md` yoktur.
 
@@ -58,11 +58,12 @@ flowchart LR
     73 --> 43
     87 --> 88 --> 91
     87 --> 89 --> 90 --> 91
+    125 --> 126 --> 127
 ```
 
 #1-#20, #32, #33, #43-#53, #58-#64 ve #69-#77 tamamlandı.
 
-**Sıradaki görev: #91** (depo ayarı, onay ister). Aşama 1-8 bitti.
+**Sıradaki görev: #125.** Aşama 10, sırasıyla #127'e kadar. Aşama 1-8 bitti; #91 depo ayarıdır, onay ister ve bu sırayı bekletmez.
 
 **Paralel yapılabilir:** #11 bitince #12 ile #32; #16 bitince #17, #18 ve #33. #13-#16 aynı workflow kodunu değiştirdiği için sıralıdır. Aşama 8'de #69 bitince #70 ile #71, #71 bitince #73 ile #75 paraleldir; `transfer` geçişleri (#72, #74, #76) sıralıdır. Aşama 7 sıralıdır; her görev bir öncekinin kanıtına dayanır. #44 bitince #45 ve #48, #61 de bitince #47 paraleldir.
 
@@ -70,7 +71,19 @@ flowchart LR
 
 ## Görevler
 
-Liste yapılış sırasındadır: önce Aşama 9, sonra Aşama 8, sonra Aşama 7'nin kalanı, sonra diğer açık görevler.
+Liste yapılış sırasındadır: önce Aşama 10, sonra Aşama 9, sonra Aşama 8, sonra Aşama 7'nin kalanı, sonra diğer açık görevler.
+
+### [Aşama 10: Müşteri uygulamasıyla contract test](https://github.com/huseyinbabal/banking-demo/milestone/10)
+
+Kaynak: `SPEC.md` 21. bölüm. İlk görev tek senaryoyu iki taraftan ve CI'da çalıştırır; sonrakiler senaryo ekler. Üçü de `ConsumerContractBase`'i değiştirdiği için sıralıdır.
+
+1. [#125](https://github.com/huseyinbabal/banking-demo/issues/125) Havale başlatma iki taraftan doğrulanır
+2. [#126](https://github.com/huseyinbabal/banking-demo/issues/126) Havalenin hataları ve sorgusu (önce: #125)
+3. [#127](https://github.com/huseyinbabal/banking-demo/issues/127) Hisse emri (önce: #126)
+
+Kontrol noktası 1 (#125 sonrası): contract testi `clean` olmadan da çalışır (AC-84) ve CI kaydında görünür. Sözleşmenin biçimi gözden geçirilir; kalan senaryolar onu izler.
+
+Kontrol noktası 2 (#127 sonrası): AC-80..AC-84 yeşil; 21.2'deki her satırın sözleşmesi vardır.
 
 ### [Aşama 9: CI (GitHub Actions)](https://github.com/huseyinbabal/banking-demo/milestone/9) — öncelikli
 
@@ -203,6 +216,7 @@ Geçici bir projede Java 25 ve Spring Boot 4.1.2 ile denendi (2026-12-22):
 | gRPC kod üretimi: `protobuf-maven-plugin`, ayarı üst `pom.xml`'de | `protoc` ve gRPC eklentisinin sürümlerini Spring Boot yönetir. Kaynak `contracts/`'tır; katılımcı kendi dosyasını `includes` ile seçer. Mac'te ve Linux Docker imajında denendi (#69). |
 | Coverage: JaCoCo 0.8.16 | Java 25 ile beş serviste çalıştı. Üretilen gRPC kodu sayılmazsa satır %96,7-98,3 (SPEC 20.4). |
 | İmaj: `docker buildx bake` + `compose.yaml` | İki servis ve iki mimari tek Maven derlemesiyle çıktı; derleme katmanı `--platform=$BUILDPLATFORM` ister. |
+| Contract test: Spring Cloud Contract 5.0.3, REST Assured 7.0.1 | İki taraf da çalıştı (2026-12-24). Contract'ın getirdiği REST Assured 5.5.7, Groovy 5 ile gövdesiz istekte düşer. `incrementalContractTests=false` olmadan üretilen testler bazen sessizce atlanır (SPEC 21.4). |
 | Testcontainers 2 + `postgres:18-alpine` + Flyway | Birlikte açıldı ve migration çalıştı. |
 
 Denenmemiş tasarım kararları:
@@ -224,6 +238,7 @@ Denenmemiş tasarım kararları:
 
 | Risk | Etki | Önlem |
 |---|---|---|
+| Üretilen contract testlerinin hiç çalışmadığı hâlde derlemenin yeşil kalması | Yüksek | AC-84, #125'te art arda koşularak denenir. |
 | Belirsiz bir hatanın `NOT_PROCESSED` sayılması: giden paranın blokesi kalkar | Yüksek | Sınıflandırma #10'da tek başına kanıtlanır. Tanınmayan her hata `UNKNOWN` sayılır. #15'te gönderim sonuçlarının bütün sıralamaları denenir (AC-42). |
 | İstisna zincirinin sarmalanması: yukarıdaki ayar bağlantı reddini `IOException` içine koyuyor | Yüksek | Sınıflandırıcı en dıştaki nedene değil tüm zincire bakar. `HttpConnectTimeoutException`, üst tipi `HttpTimeoutException`'dan önce kontrol edilir. |
 | FAST gönderiminde Temporal'ın otomatik tekrarının açık kalması: çökmeden sonra ödeme sorgulanmadan yinelenir | Yüksek | Bütün activity'lerin tekrar ayarı açıkça yazılır, varsayılana bırakılmaz (varsayılan sınırsız tekrardır). #17 çökmeden sonra ilk çağrının `GET` olduğunu kanıtlar. |
