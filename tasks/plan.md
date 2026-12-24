@@ -72,9 +72,9 @@ flowchart LR
     140 --> 141
 ```
 
-#1-#20, #32, #33, #43-#53, #58-#64, #69-#77 ve #131-#133 tamamlandı.
+#1-#20, #32, #33, #43-#53, #58-#64, #69-#77 ve #131-#134 tamamlandı.
 
-**Sıradaki görev: #134.** Aşama 11 (Kubernetes) öne alındı (2026-12-24); #126 ve #127 bekletiliyor, #125'in PR'ı açık. Aşama 1-8 bitti; #91 depo ayarıdır, onay ister ve bu sırayı bekletmez.
+**Sıradaki görev: #135.** #134 yalnızca statik denetlendi; kümedeki denemeleri #137 ve #138'dedir. Aşama 11 (Kubernetes) öne alındı (2026-12-24); #126 ve #127 bekletiliyor, #125'in PR'ı açık. Aşama 1-8 bitti; #91 depo ayarıdır, onay ister ve bu sırayı bekletmez.
 
 **Paralel yapılabilir:** #11 bitince #12 ile #32; #16 bitince #17, #18 ve #33. #13-#16 aynı workflow kodunu değiştirdiği için sıralıdır. Aşama 8'de #69 bitince #70 ile #71, #71 bitince #73 ile #75 paraleldir; `transfer` geçişleri (#72, #74, #76) sıralıdır. Aşama 7 sıralıdır; her görev bir öncekinin kanıtına dayanır. #44 bitince #45 ve #48, #61 de bitince #47 paraleldir.
 
