@@ -1269,10 +1269,12 @@ Compose'daki altı PostgreSQL yerine her ortamda tek küme vardır. **Servisler 
 Debezium ayrı bir `debezium` rolüyle bağlanır: `REPLICATION` yetkisi ve yalnızca `outbox` üzerinde `SELECT`.
 
 - **Kopyalama senkrondur** (`synchronous: any 1`, `dataDurability: required`): commit, en az bir replika yazmadan tamamlanmaz. CNPG'nin varsayılanı asenkrondur; o durumda primary ölünce onaylanmış son işlemler kaybolabilir. Kaybolan bir bloke ya da capture K1'i bozardı.
+- **Geride kalan replika primary yapılmaz** (`failoverQuorum`): Son işlem yalnızca bir replikada olabilir. Primary ile o replika birlikte ölürse failover yapılmaz, yazma durur; aksi hâlde onaylanmış işlem kaybolurdu.
 - **Bedeli:** İki replika birden kapalıysa yazma durur. Çağrılar zaman aşımına uğrar, sonuç `UNKNOWN` sayılır ve düzelince sürer (4.3). Para güvendedir, sistem durur.
 - **Servisler yalnızca primary'ye bağlanır** (`-rw` adresi). Replikadan bakiye okunmaz; geriden gelebilir.
 - **Failover sırasında** bağlantılar kopar ve bütün servisler aynı anda birkaç saniye hata verir. Temporal denemeleri sürdürür. Yarım açık kalan bağlantı thread'i tutmasın diye JDBC adresine `socketTimeout` verilir.
 - **Bağlantı sayısı:** Servislerin havuzları 100 bağlantı tutar (on pod, onar bağlantı); Temporal ve sürüm geçişindeki fazladan pod'larla PostgreSQL'in varsayılan 100 sınırı aşılır. `max_connections=300` verilir, Temporal'ın havuzu sınırlanır.
+- **Kurulum süresi:** Yeni replika primary'nin checkpoint'ini bekler ve varsayılan ayar onu 4,5 dakikaya yayar. `checkpoint_completion_target=0` ile üç kopya yaklaşık 1 dakikada hazırdır. Bedeli checkpoint sırasında daha yoğun disk yazmasıdır.
 
 #### 22.3.4 Parolalar
 
