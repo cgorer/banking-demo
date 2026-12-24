@@ -1273,7 +1273,7 @@ Debezium ayrı bir `debezium` rolüyle bağlanır: `REPLICATION` yetkisi ve yaln
 - **Bedeli:** İki replika birden kapalıysa yazma durur. Çağrılar zaman aşımına uğrar, sonuç `UNKNOWN` sayılır ve düzelince sürer (4.3). Para güvendedir, sistem durur.
 - **Servisler yalnızca primary'ye bağlanır** (`-rw` adresi). Replikadan bakiye okunmaz; geriden gelebilir.
 - **Failover sırasında** bağlantılar kopar ve bütün servisler aynı anda birkaç saniye hata verir. Temporal denemeleri sürdürür. Yarım açık kalan bağlantı thread'i tutmasın diye JDBC adresine `socketTimeout` verilir.
-- **Bağlantı sayısı:** Servislerin havuzları 100 bağlantı tutar (on pod, onar bağlantı); Temporal ve sürüm geçişindeki fazladan pod'larla PostgreSQL'in varsayılan 100 sınırı aşılır. `max_connections=300` verilir, Temporal'ın havuzu sınırlanır.
+- **Bağlantı sayısı:** Servislerin havuzları 100 bağlantı tutar (on pod, onar bağlantı); Temporal ve sürüm geçişindeki fazladan pod'larla PostgreSQL'in varsayılan 100 sınırı aşılır. `max_connections=300` verilir, Temporal en çok 100 bağlantı açacak biçimde sınırlanır.
 - **Kurulum süresi:** Yeni replika primary'nin checkpoint'ini bekler ve varsayılan ayar onu 4,5 dakikaya yayar. `checkpoint_completion_target=0` ile üç kopya yaklaşık 1 dakikada hazırdır. Bedeli checkpoint sırasında daha yoğun disk yazmasıdır.
 
 #### 22.3.4 Parolalar
@@ -1294,6 +1294,7 @@ Depo herkese açıktır, içine parola konmaz. Her rol bir `DatabaseRole` kayna�
 
 - Compose'daki geliştirme sunucusunun yerini Helm chart'ı alır; durumu PostgreSQL'dedir. Şemayı chart'ın işi kurar, veritabanlarını CNPG açar.
 - `numHistoryShards=64`. Kurulumdan sonra değiştirilemez; varsayılan 512 bu boyutta gereksiz yük getirir.
+- Resmi chart kullanılır, topluluğun Temporal operatörü değil: onun son sürümü (0.22) Temporal'ı 1.28'e, Kubernetes'i 1.33'e kadar deniyor.
 
 #### 22.3.7 Servisler
 

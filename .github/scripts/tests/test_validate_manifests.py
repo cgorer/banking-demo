@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 
-from validate_manifests import closed, missing_paths, unlisted  # noqa: E402
+from validate_manifests import chart_of, closed, missing_paths, unlisted  # noqa: E402
 
 
 class ValidateManifestsTest(unittest.TestCase):
@@ -51,6 +51,25 @@ class ValidateManifestsTest(unittest.TestCase):
                 {"kind": "Namespace"},
             ]
             self.assertEqual(missing_paths(documents, root), ["./gitops/yok", "gitops/yok2"])
+
+    def test_chart_comes_from_oci_or_a_helm_repository(self):
+        sources = {
+            ("OCIRepository", "ns", "a"): {"spec": {"url": "oci://x/a", "ref": {"tag": "1.0"}}},
+            ("HelmRepository", "ns", "b"): {"spec": {"url": "https://x/charts"}},
+        }
+        oci = {
+            "metadata": {"namespace": "ns"},
+            "spec": {"chartRef": {"kind": "OCIRepository", "name": "a"}},
+        }
+        source = {"kind": "HelmRepository", "name": "b"}
+        repository = {
+            "metadata": {"namespace": "ns"},
+            "spec": {"chart": {"spec": {"chart": "b", "version": "2.0", "sourceRef": source}}},
+        }
+        self.assertEqual(chart_of(oci, sources), ["oci://x/a", "--version", "1.0"])
+        self.assertEqual(
+            chart_of(repository, sources), ["b", "--repo", "https://x/charts", "--version", "2.0"]
+        )
 
     def test_file_left_out_of_kustomization_is_reported(self):
         with tempfile.TemporaryDirectory() as folder:

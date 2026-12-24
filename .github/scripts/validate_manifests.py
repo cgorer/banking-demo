@@ -16,7 +16,9 @@ from pathlib import Path
 # SPEC 22.4'teki kurulum komutu ve FluxInstance'ın sürüm aralığı ile aynı olmalıdır.
 KUBERNETES = "1.37.0"
 FLUX = "2.10.2"
-FLUX_OPERATOR = ("oci://ghcr.io/controlplaneio-fluxcd/charts/flux-operator", "0.65.0")
+FLUX_OPERATOR = ["oci://ghcr.io/controlplaneio-fluxcd/charts/flux-operator", "--version", "0.65.0"]
+# base/ altındaki kaynakların namespace'ini Flux verir; chart'ı açmak için biri yeter.
+NAMESPACE = "testing"
 
 
 def closed(schema):
@@ -69,17 +71,20 @@ def parse(text):
     return documents
 
 
-def render(release, sources):
-    """HelmRelease'in kümede üreteceği kaynaklar."""
-    meta, spec = release["metadata"], release["spec"]
-    source = sources[meta["namespace"], spec["chartRef"]["name"]]["spec"]
-    return template(
-        meta["name"], source["url"], source["ref"]["tag"], meta["namespace"], spec.get("values", {})
-    )
+def chart_of(release, sources):
+    """HelmRelease'in chart'ı, helm'in beklediği argümanlarla."""
+    spec, namespace = release["spec"], release["metadata"]["namespace"]
+    if "chartRef" in spec:
+        source = sources[spec["chartRef"]["kind"], namespace, spec["chartRef"]["name"]]["spec"]
+        return [source["url"], "--version", source["ref"]["tag"]]
+    chart = spec["chart"]["spec"]
+    source = sources[chart["sourceRef"]["kind"], namespace, chart["sourceRef"]["name"]]["spec"]
+    return [chart["chart"], "--repo", source["url"], "--version", chart["version"]]
 
 
-def template(name, url, version, namespace, values):
-    command = ["helm", "template", name, url, "--version", version, "--namespace", namespace]
+def template(name, chart, namespace, values):
+    """Chart'ın kümede üreteceği kaynaklar."""
+    command = ["helm", "template", name, *chart, "--namespace", namespace]
     command += ["--include-crds", "--kube-version", KUBERNETES, "--values", "-"]
     output = run(*command, stdin=json.dumps(values))
     # Helm 4, manifestlerden önce çektiği chart'ın adresini de yazar.
@@ -114,10 +119,16 @@ def main():
         return [document for document in documents if document["kind"] == kind]
 
     sources = {
-        (s["metadata"]["namespace"], s["metadata"]["name"]): s for s in of("OCIRepository")
+        (kind, s["metadata"].get("namespace", NAMESPACE), s["metadata"]["name"]): s
+        for kind in ("OCIRepository", "HelmRepository")
+        for s in of(kind)
     }
-    charts = [template("flux-operator", *FLUX_OPERATOR, "flux-system", {})]
-    charts += [render(release, sources) for release in of("HelmRelease")]
+    charts = [template("flux-operator", FLUX_OPERATOR, "flux-system", {})]
+    for release in of("HelmRelease"):
+        meta = release["metadata"]
+        meta.setdefault("namespace", NAMESPACE)
+        chart, values = chart_of(release, sources), release["spec"].get("values", {})
+        charts.append(template(meta["name"], chart, meta["namespace"], values))
     url = f"https://github.com/fluxcd/flux2/releases/download/v{FLUX}/install.yaml"
     with urllib.request.urlopen(url, timeout=60) as response:
         flux = response.read().decode()

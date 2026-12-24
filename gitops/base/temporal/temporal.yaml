@@ -1,0 +1,78 @@
+# SPEC 22.3.6. Servisler temporal-frontend:7233'e bağlanır.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: temporal
+spec:
+  interval: 1h
+  url: https://go.temporal.io/helm-charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: temporal
+spec:
+  interval: 10m
+  timeout: 10m
+  chart:
+    spec:
+      chart: temporal
+      version: 1.10.0
+      sourceRef:
+        kind: HelmRepository
+        name: temporal
+  driftDetection:
+    mode: enabled
+  install:
+    strategy:
+      name: RetryOnFailure
+  upgrade:
+    strategy:
+      name: RetryOnFailure
+  values:
+    schema:
+      # Chart, Flux ile hook kullanılmamasını ister. Sunucu, şema hazır olana kadar yeniden başlar.
+      useHelmHooks: false
+      # Süresi dolup silinen Job'ı Flux eksik sanıp yeniden kurardı.
+      ttlSecondsAfterFinished: null
+    server:
+      config:
+        logLevel: info
+        namespaces:
+          create: true
+          useHelmHooks: false
+          namespace:
+            - name: default
+              retention: 3d
+        persistence:
+          # Kurulumdan sonra değiştirilemez.
+          numHistoryShards: 64
+          datastores:
+            # Dört sunucu bileşeninin her biri iki havuz açar: en çok 4 x (20 + 5) = 100 bağlantı.
+            default:
+              sql: &sql
+                createDatabase: false
+                manageSchema: true
+                pluginName: postgres12
+                driverName: postgres12
+                databaseName: temporal
+                connectAddr: postgres-rw:5432
+                connectProtocol: tcp
+                user: temporal
+                existingSecret: temporal-password
+                secretKey: password
+                maxConns: 20
+                maxIdleConns: 20
+                maxConnLifetime: 1h
+            visibility:
+              sql:
+                <<: *sql
+                databaseName: temporal_visibility
+                maxConns: 5
+                maxIdleConns: 5
+      resources:
+        requests:
+          cpu: 50m
+          memory: 128Mi
+        limits:
+          memory: 512Mi
