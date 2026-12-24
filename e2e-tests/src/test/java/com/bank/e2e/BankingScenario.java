@@ -29,6 +29,30 @@ abstract class BankingScenario {
     assertThat(bank.transfer.get("/transfers/" + transferId).json("/status")).isEqualTo(status);
   }
 
+  String startStockOrder(String sender, String symbol, int quantity, String price) {
+    var created =
+        bank.transfer.createStockOrder(
+            UUID.randomUUID().toString(), sender, symbol, quantity, price);
+    assertThat(created.status()).isEqualTo(202);
+    return created.json("/orderId");
+  }
+
+  void awaitOrder(String orderId, String status, Duration atMost) {
+    await()
+        .atMost(atMost)
+        .untilAsserted(() ->
+            assertThat(bank.transfer.get("/stock-orders/" + orderId).json("/status"))
+                .isEqualTo(status));
+  }
+
+  String executedOrdersOf(String sender) {
+    return bank.stock
+        .query(
+            "SELECT count(*) FROM stock_order WHERE decision = 'EXECUTED' AND sender_iban = '%s'"
+                .formatted(sender))
+        .getFirst();
+  }
+
   void assertBalance(String iban, String balance, String held) {
     var account = bank.account.get("/accounts/" + iban);
     assertThat(account.json("/balance")).isEqualTo(balance);

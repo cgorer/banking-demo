@@ -128,6 +128,7 @@ Bugünkü sözleşme `receiverIban` ister; hisse emrinde alıcı yoktur. Hisse s
 ## 6. Riskler
 
 - **Kalabalık hesap:** Aynı satırı bekleyen istekler `account`'un bağlantı havuzunu doldurabilir. O zaman `503` döner ve bugünkü 4 bloke denemesi yetmezse işlem `FAILED` olur. AC-45 bunu ölçer; düşerse havuz ya da deneme sayısı ayrıca kararlaştırılır.
+  - **Ölçüm (2026-12-24, geliştirici makinesi):** AC-45'te hiç `503` görülmedi. İstekler `account`'a `transfer` ve Temporal üzerinden saniyede yaklaşık 20 bloke olarak ulaşır. Doğrudan tek örneğe aynı anda gönderilen 1000 bloke de 0,4 sn'de `503`'süz bitti. Havuz ve deneme sayısı değiştirilmedi.
 
 - **Bağlantı sayısı:** Her `account` örneğinin kendi havuzu vardır (varsayılan 10); üç örnek 30 bağlantı açar. PostgreSQL'in varsayılan sınırı 100'dür.
 - **Tek veritabanı:** Örnek sayısını artırmak `account-db` çökerse korumaz ve aynı hesaba gelen istekleri hızlandırmaz; onlar yine sıraya girer.

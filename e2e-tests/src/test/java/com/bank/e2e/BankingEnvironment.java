@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
@@ -138,6 +139,27 @@ final class BankingEnvironment {
     account.execute(
         "INSERT INTO account (iban, balance) VALUES ('%s', %s)".formatted(iban, balance));
     return iban;
+  }
+
+  /**
+   * Hesabın satırını kilitler, {@code requests} çalışır ve {@code waiting} işlem kilitte beklemeye
+   * başlayınca hepsini birden bırakır. İstekler kendi hallerine bırakılırsa {@code account}'a
+   * birbirinden milisaniyeler sonra ulaşır ve gerçekte yarışmazlar.
+   */
+  void releaseTogether(String iban, int waiting, Callable<?> requests) throws Exception {
+    try (var connection = account.database.createConnection("");
+        var statement = connection.createStatement()) {
+      connection.setAutoCommit(false);
+      statement.execute("SELECT 1 FROM account WHERE iban = '" + iban + "' FOR UPDATE");
+      requests.call();
+      await()
+          .pollInterval(Duration.ofMillis(10))
+          .atMost(Duration.ofSeconds(10))
+          .until(() ->
+              account.query("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock'").size()
+                  >= waiting);
+      connection.rollback();
+    }
   }
 
   /**
@@ -376,6 +398,11 @@ final class BankingEnvironment {
       instances.forEach(instance -> docker().killContainerCmd(instance.getContainerId()).exec());
     }
 
+    /** {@code SIGKILL}, yalnızca bir örneğe; ötekiler çalışmayı sürdürür. */
+    void killOneInstance() {
+      docker().killContainerCmd(instances.getFirst().getContainerId()).exec();
+    }
+
     private boolean isHealthy(GenericContainer<?> instance) {
       return exchange(HttpRequest.newBuilder(uri(instance, "/actuator/health")).build()).status()
           == 200;
@@ -504,7 +531,7 @@ final class BankingEnvironment {
       var response = HTTP.send(request, BodyHandlers.ofString());
       return new Response(response.statusCode(), response.body());
     } catch (IOException e) {
-      throw new AssertionError(e);
+      throw new UncheckedIOException(e);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new AssertionError(e);
