@@ -1280,6 +1280,13 @@ Debezium ayrı bir `debezium` rolüyle bağlanır: `REPLICATION` yetkisi ve yaln
 
 Depo herkese açıktır, içine parola konmaz. Her rol bir `DatabaseRole` kaynağıdır ve parolasını CloudNativePG kümede üretir (`password.mode: generate`), Secret'a yazar. Servisler, Temporal ve Debezium oradan okur. Otomatik yenileme açılmaz: servisler parolayı yalnızca açılışta okur.
 
+**Vault** her ortamda ayrıca kurulur; servisler onu **henüz kullanmaz**, parolalar yukarıdaki Secret'lardan okunmayı sürdürür.
+
+- Bank-Vaults operatörü kurar. HashiCorp'un operatörü Vault sunucusu kurmaz, yalnızca Vault'taki sırları Secret'lara kopyalar.
+- Üç kopya, veri Raft ile kopyalanır. Sürüm, operatörün denediği 2.0 serisidir.
+- Açma anahtarları ve root token kümede üretilir, `vault-unseal-keys` Secret'ında durur. O Secret'ı okuyabilen Vault'u açabilir; gerçek ortamda yerine bulut KMS'i kullanılır.
+- Vault'un hesabı yalnızca o Secret'ı okuyabilir. Operatörün örneğindeki yetki, namespace'teki veritabanı parolalarını da okuturdu.
+
 #### 22.3.5 Kafka ve Debezium
 
 - Üç düğüm, `replication.factor=3`, `min.insync.replicas=2`: bir düğüm ölünce olaylar akmaya devam eder.
@@ -1316,6 +1323,7 @@ Sürümler 2026-12-24'te kontrol edildi. CloudNativePG 1.31 ve Flux 2.10, Kubern
 | Strimzi / Kafka | 1.4.0 / 4.4.0 |
 | Temporal | chart 1.10.0, sunucu 1.33.0 |
 | Debezium | 3.8.0.Final |
+| Vault | Bank-Vaults operatörü 1.25.0; Vault 2.0.4 |
 
 ```text
 gitops/
@@ -1323,7 +1331,7 @@ gitops/
   flux/flux-instance.yaml    elle uygulanan tek kaynak
   clusters/kind/             Flux'un izlediği klasör: Kustomization'lar ve sıraları
   operators/                 iki ortamın ortak operatörleri
-  base/                      data/  temporal/  apps/  images/  cdc/
+  base/                      data/  temporal/  vault/  apps/  images/  cdc/
   envs/testing/  envs/prod/  namespace; apps/ imaj sürümleri; images/ ImagePolicy, ImageUpdateAutomation
   debezium-plugin/Dockerfile
 ```

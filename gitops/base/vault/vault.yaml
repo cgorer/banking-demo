@@ -1,0 +1,63 @@
+# Üç kopya, veri Raft ile kopyalanır; biri ölünce Vault çalışmayı sürdürür.
+apiVersion: vault.banzaicloud.com/v1alpha1
+kind: Vault
+metadata:
+  name: vault
+spec:
+  size: 3
+  # Operatörün denediği seri 2.0'dır (VERSIONS.md).
+  image: hashicorp/vault:2.0.4
+  # Varsayılanı latest'tir.
+  bankVaultsImage: ghcr.io/bank-vaults/bank-vaults:v1.34.0
+  serviceAccount: vault
+  podAntiAffinity: kubernetes.io/hostname
+  serviceRegistrationEnabled: true
+  statsdDisabled: true
+  # Anahtarlar ve root token kümede üretilir, vault-unseal-keys Secret'ında durur. O Secret'ı
+  # okuyabilen Vault'u açabilir; gerçek ortamda bunun yerine bulut KMS'i kullanılır.
+  unsealConfig:
+    kubernetes: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: vault-raft
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 1Gi
+  volumeMounts:
+    - name: vault-raft
+      mountPath: /vault/file
+  resources:
+    vault:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 256Mi
+  # Sertifikayı operatör üretir.
+  config:
+    # Raft ile zorunludur.
+    disable_mlock: true
+    storage:
+      raft:
+        path: /vault/file
+    listener:
+      tcp:
+        address: 0.0.0.0:8200
+        tls_cert_file: /vault/tls/server.crt
+        tls_key_file: /vault/tls/server.key
+    api_addr: https://vault:8200
+    cluster_addr: https://${.Env.POD_NAME}:8201
+    ui: true
+  # Servisler henüz Vault'u kullanmaz; rol ve politika onlarla birlikte eklenir.
+  externalConfig:
+    auth:
+      - type: kubernetes
+    secrets:
+      - path: secret
+        type: kv
+        description: Uygulama sırları
+        options:
+          version: 2
