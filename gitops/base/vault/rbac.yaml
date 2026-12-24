@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vault
+---
+# Yalnızca kendi anahtarlarının Secret'ı: namespace'teki veritabanı parolalarını okuyamaz.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: vault
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [vault-unseal-keys]
+    verbs: [get, update, patch]
+  # Oluşturma izni ada göre sınırlanamaz.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+  # Lider olan pod kendini etiketler.
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: vault
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: vault
+subjects:
+  - kind: ServiceAccount
+    name: vault
