@@ -1,18 +1,19 @@
 # FAST Havale Sistemi
 
-Bir bankanın FAST havalesini yürüten beş mikroservis. Hangi servis ne zaman çökerse çöksün para kaybolmaz ve iki kez gitmez. Kurallar ve gerekçeler [`SPEC.md`](SPEC.md) dosyasındadır.
+Bir bankanın FAST havalesini ve hisse alımını yürüten altı mikroservis. Hangi servis ne zaman çökerse çöksün para kaybolmaz, iki kez gitmez ve aynı bakiye iki işleme birden harcanmaz. Kurallar ve gerekçeler [`SPEC.md`](SPEC.md) dosyasındadır.
 
 ```mermaid
 flowchart LR
-    M([Müşteri]) -->|REST| T[transfer]
+    M([Müşteri]) -->|REST| T["transfer ×3"]
     T -->|gRPC| F[fraud]
-    T -->|gRPC| A[account]
+    T -->|gRPC| A["account ×3"]
     T -->|gRPC| G["fast-gateway<br/>(karşı banka simülatörü)"]
+    T -->|gRPC| S["stock<br/>(hisse simülatörü)"]
     T <-->|saga| W[(Temporal)]
     T -->|outbox| D[Debezium] --> K[Kafka] --> N[notification]
 ```
 
-Bir havale şu sırayla ilerler: risk kontrolü, bakiye blokesi, FAST gönderimi, paranın düşülmesi. Karşı banka kabul etmezse bloke kalkar. Karşı bankanın ne yaptığı bilinmiyorsa bloke yerinde kalır ve önce sorulur.
+Bir havale şu sırayla ilerler: risk kontrolü, bakiye blokesi, FAST gönderimi, paranın düşülmesi. Karşı banka kabul etmezse bloke kalkar. Karşı bankanın ne yaptığı bilinmiyorsa bloke yerinde kalır ve önce sorulur. Hisse alımı aynı kurallarla ilerler: bakiye blokesi, hisse emri, paranın düşülmesi.
 
 ## Gerekenler
 
@@ -30,7 +31,8 @@ docker compose up --build -d --wait
 | `localhost:8082`-`8084` | Müşteri API'si (`transfer`, üç örnek) |
 | `localhost:8182`-`8184` | Hesap sorgusu (`account`, üç örnek) |
 | `localhost:8382` | Simülatör ayarı (`fast-gateway`) |
-| <http://localhost:8233> | Temporal arayüzü: her havalenin adımları |
+| `localhost:8582` | Simülatör ayarı (`stock`) |
+| <http://localhost:8233> | Temporal arayüzü: her havalenin ve emrin adımları |
 | <http://localhost:18080> | Kafka arayüzü (`admin` / `admin`) |
 
 Kimlik doğrulama yoktur; portlar yalnızca bu makineden açıktır.
@@ -82,7 +84,7 @@ docker compose kill transfer
 docker compose up -d --wait transfer
 ```
 
-`transfer` açılınca havale kaldığı yerden sürer ve `COMPLETED` olur.
+İlk komut üç `transfer` örneğini de öldürür. Açılınca havale kaldığı yerden sürer ve `COMPLETED` olur.
 
 ### 4. Bildirim servisi kapalı
 
@@ -96,6 +98,52 @@ docker compose logs -f notification
 ```
 
 Havale bildirimi beklemeden tamamlanır; servis açılınca `Bildirim gönderildi` satırı düşer.
+
+### 5. Hisse alımı
+
+```bash
+curl -s localhost:8083/stock-orders \
+  -H 'Content-Type: application/json' -H 'Idempotency-Key: demo-5' \
+  -d '{"senderIban":"TR060006200000000000001001","symbol":"THYAO","quantity":2,"price":"50.00"}'
+curl -s localhost:8084/stock-orders/<orderId>
+```
+
+İstek 8083'teki örneğe gider, sonucu 8084'teki söyler; hangi örneğe sorduğunuz fark etmez. Durum `COMPLETED` olur, bakiye 100,00 TL azalır.
+
+Hisse servisinin reddetmesi için önce `PUT localhost:8582/simulator/behaviors/THYAO` ile `{"mode":"REJECT","times":1}` gönderin; emir `REJECTED` olur ve para hesapta kalır.
+
+### 6. Aynı bakiyeye iki işlem
+
+Önceki adımlardan sonra hesapta 500,00 TL kalmıştır. 400,00 TL havale ile 300,00 TL hisse aynı anda gönderilir:
+
+```bash
+curl -s localhost:8082/transfers \
+  -H 'Content-Type: application/json' -H 'Idempotency-Key: demo-6' \
+  -d '{"senderIban":"TR060006200000000000001001","receiverIban":"TR540006400000000000002001","amount":"400.00"}' &
+curl -s localhost:8083/stock-orders \
+  -H 'Content-Type: application/json' -H 'Idempotency-Key: demo-6' \
+  -d '{"senderIban":"TR060006200000000000001001","symbol":"THYAO","quantity":3,"price":"100.00"}' &
+wait
+curl -s localhost:8082/transfers/<transferId>
+curl -s localhost:8083/stock-orders/<orderId>
+curl -s localhost:8182/accounts/TR060006200000000000001001
+```
+
+Biri `COMPLETED`, diğeri `REJECTED` / `INSUFFICIENT_FUNDS` olur. Hangisinin kazandığı değişebilir; bakiye 100,00 ya da 200,00 kalır.
+
+### 7. Üç örnekten biri çöküyor
+
+```bash
+curl -s -X PUT localhost:8382/simulator/behaviors/TR270006400000000000002002 \
+  -H 'Content-Type: application/json' -d '{"mode":"ACCEPT_NO_RESPONSE","times":1}'
+curl -s localhost:8082/transfers \
+  -H 'Content-Type: application/json' -H 'Idempotency-Key: demo-7' \
+  -d '{"senderIban":"TR060006200000000000001001","receiverIban":"TR270006400000000000002002","amount":"100.00"}'
+docker kill banking-transfer-1
+for port in 8082 8083 8084; do curl -s localhost:$port/transfers/<transferId>; echo; done
+```
+
+Ölen örneğin portu cevap vermez, diğer ikisi verir. Havale, kimse müdahale etmeden yarım dakika içinde `COMPLETED` olur; adımı ölen örnek yürütüyorsa süresi dolunca başka bir örnek devralır. Öleni geri açmak için: `docker compose up -d --wait transfer`.
 
 ### Durdurma
 
@@ -118,6 +166,6 @@ Testler Docker ister; gereken veritabanı, Kafka ve Temporal'ı kendileri açar.
 | Klasör | İçerik |
 |---|---|
 | `contracts/` | REST, gRPC ve olay sözleşmeleri; koddan önce değişir |
-| `transfer/`, `account/`, `fraud/`, `fast-gateway/`, `notification/` | Servisler; her birinin kendi veritabanı var |
+| `transfer/`, `account/`, `fraud/`, `fast-gateway/`, `stock/`, `notification/` | Servisler; her birinin kendi veritabanı var |
 | `e2e-tests/` | Gerçek servislerle senaryolar |
 | `tasks/plan.md` | İş sırası; görevler GitHub Issues'dadır |

@@ -1,19 +1,22 @@
 # Spec: FAST Havale Sistemi — V1
 
-Durum: **uygulandı** (2026-12-23). Bu dosya çalışan sistemi anlatır.
+Durum: **uygulandı** (2026-12-24). Bu dosya çalışan sistemi anlatır.
 
-Üç konunun ayrıntısı kendi yerindedir: saga'nın yürütülmesi `SPEC-temporal.md`'de, bildirimin yolu 18. bölümde, servisler arası çağrılar 19. bölümde. Hisse alımı (`SPEC-hisse.md`) henüz uygulanmadı.
+Dört konunun ayrıntısı kendi yerindedir: saga'nın yürütülmesi `SPEC-temporal.md`'de, bildirimin yolu 18. bölümde, servisler arası çağrılar 19. bölümde, hisse alımının gerekçeleri ve kriterleri `SPEC-hisse.md`'de.
 
 ## 1. Amaç
 
-Banka müşterisi gönderen IBAN, alıcı IBAN ve tutar vererek başka bir bankaya FAST havalesi yapar. Havale dört uzak adımdan geçer, sonucu müşteriye bildirilir; adımların arasında ortak bir veritabanı transaction'ı yoktur. Sistem bu yüzden orchestration tabanlı bir saga ile çalışır.
+Banka müşterisi gönderen IBAN, alıcı IBAN ve tutar vererek başka bir bankaya FAST havalesi yapar. Havale dört uzak adımdan geçer, sonucu müşteriye bildirilir; adımların arasında ortak bir veritabanı transaction'ı yoktur. Sistem bu yüzden orchestration tabanlı bir saga ile çalışır. Müşteri aynı hesaptan hisse de alabilir (3.4); iki işlem aynı bakiyeyi paylaşır.
 
-Başarının ölçüsü, hangi servis ne zaman çökerse çöksün şu dört kuralın bozulmamasıdır:
+Başarının ölçüsü, hangi servis ne zaman çökerse çöksün şu beş kuralın bozulmamasıdır:
 
 - **K1.** Karşı banka ödemeyi kabul ettiyse para gönderenin hesabından tam bir kez düşer.
 - **K2.** Karşı banka ödemeyi kabul etmediyse para düşmez ve bloke kalkar.
 - **K3.** Karşı bankanın ne yaptığı bilinmiyorsa bloke yerinde kalır. Tahminle ne düşülür ne serbest bırakılır.
 - **K4.** Bir havale için karşı bankada en fazla bir ödeme oluşur.
+- **K5.** Bir hesapta kabul edilen blokelerin ve düşülen paranın toplamı hiçbir anda bakiyeyi aşmaz; işlemin türü ve isteğin hangi `transfer` örneğine geldiği fark etmez.
+
+K1-K4 hisse alımı için de geçerlidir: "karşı banka" yerine "hisse servisi", "ödeme" yerine "emir" okunur.
 
 ### Servisler
 
@@ -22,8 +25,11 @@ Başarının ölçüsü, hangi servis ne zaman çökerse çöksün şu dört kur
 | `account` | 8182 | 9182 | Hesap bakiyesi, bloke, capture, release | yok |
 | `fraud` | 8282 | 9282 | Tutar limiti ve kara liste kontrolü | yok |
 | `fast-gateway` | 8382 | 9382 | Karşı banka simülatörü | yok |
+| `stock` | 8582 | 9582 | Hisse alımı simülatörü | yok |
 | `notification` | 8482 | yok | Müşteri bildirimi (veritabanına kaydeder ve loglar); olayları Kafka'dan okur | yok |
-| `transfer` | 8082 | yok | Müşteri API'si, saga orchestrator | ilk üçü |
+| `transfer` | 8082 | yok | Müşteri API'si, saga orchestrator | ilk dördü |
+
+Yerel ortamda `transfer` ve `account` üçer örnekle çalışır (portlar 8082-8084; 8182-8184 ve 9182-9184). Bir servisin örnekleri aynı veritabanını paylaşır, `transfer` örnekleri aynı Temporal'ı da; aralarında başka haberleşme yoktur.
 
 Katılımcılar birbirini tanımaz; yalnızca `transfer` onları çağırır. `transfer`, `notification`'ı tanımaz; sonucu olay olarak yazar.
 
@@ -115,6 +121,22 @@ Müşterinin gördüğü `status`, iç adımdan ayrıdır:
 
 `REJECTED` ve `FAILED` bir `failureCode` taşır: `FRAUD_LIMIT_EXCEEDED`, `FRAUD_BLACKLISTED`, `FRAUD_UNAVAILABLE`, `INSUFFICIENT_FUNDS`, `ACCOUNT_NOT_FOUND`, `ACCOUNT_UNAVAILABLE`, `RECEIVER_ACCOUNT_CLOSED`, `FAST_REJECTED` (karşı bankanın diğer retleri), `FAST_UNAVAILABLE`, `INTERNAL_ERROR`.
 
+### 3.4 Hisse emri
+
+`POST /stock-orders` ayrı bir workflow (`StockOrderWorkflow`) başlatır:
+
+| # | Adım | Tür | Telafisi |
+|---|---|---|---|
+| 1 | Bakiye blokesi | Telafi edilebilir | **Release** |
+| 2 | Hisse emri | **Pivot** | **Yok** |
+| 3 | Capture | Tekrar denenebilir | **Yok** |
+| 4 | Sonucun ve olayının yazılması | Tekrar denenebilir | **Yok** |
+
+- Tutar `quantity × price`'tır; emir tam bu fiyattan gerçekleşir ya da reddedilir.
+- Tekrarlar, belirsizlikte "önce sor" (4.3), 10. denemede uyarı ve inceleme kuralları havaleyle aynıdır; iki workflow bu kuralları aynı koddan (`HoldSaga`) alır.
+- Fraud kontrolü yoktur; kuralları alıcı IBAN'a bağlıdır.
+- Durumlar havaledeki gibidir. `failureCode`: `INSUFFICIENT_FUNDS`, `ACCOUNT_NOT_FOUND`, `ACCOUNT_UNAVAILABLE`, `STOCK_REJECTED`, `STOCK_UNAVAILABLE`, `INTERNAL_ERROR`.
+
 ## 4. Hata yönetimi
 
 ### 4.1 Cevapların sınıflandırılması
@@ -164,7 +186,7 @@ Bunun bilinen bir bedeli var: karşı banka bir timeout'tan sonra saatlerce kapa
 
 ### 4.4 Tekrar deneme sayıları ve aralıkları
 
-Bekleme ve deneme sayıları `SPEC-temporal.md` 3.3'tedir; onları Temporal yürütür. Tek bir çağrının süresi (gRPC deadline, bağlantı kurma dahil): fraud, bloke, capture ve release'te 2 sn, FAST'te 5 sn.
+Bekleme ve deneme sayıları `SPEC-temporal.md` 3.3'tedir; onları Temporal yürütür. Tek bir çağrının süresi (gRPC deadline, bağlantı kurma dahil): fraud, bloke, capture ve release'te 2 sn, FAST'te ve hisse emrinde 5 sn.
 
 - gRPC'nin kendi otomatik tekrarı kapalıdır. Her deneme Temporal geçmişinde görünür.
 - Beklemelere rastgelelik eklenmez.
@@ -176,11 +198,11 @@ Bekleme ve deneme sayıları `SPEC-temporal.md` 3.3'tedir; onları Temporal yür
 
 ## 5. Idempotency
 
-Tüm iç çağrılarda kimlik `transferId`'dir (UUID, `transfer` üretir) ve isteğin içindedir.
+Tüm iç çağrılarda kimlik `transferId`'dir (UUID, `transfer` üretir) ve isteğin içindedir. Hisse emrinde onun yerini `orderId` alır; `account` ikisini ayırt etmez, kimliği `transfer_id` alanında görür.
 
-### 5.1 Aynı havale iki kez gelirse
+### 5.1 Aynı havale ya da emir iki kez gelirse
 
-`POST /transfers` için `Idempotency-Key` başlığı zorunludur.
+`POST /transfers` ve `POST /stock-orders` için `Idempotency-Key` başlığı zorunludur.
 
 | Durum | Cevap |
 |---|---|
@@ -189,7 +211,7 @@ Tüm iç çağrılarda kimlik `transferId`'dir (UUID, `transfer` üretir) ve ist
 | Aynı anahtar, farklı içerik | `409 IDEMPOTENCY_KEY_REUSED` |
 | Anahtar yok | `400` |
 
-Eş zamanlı iki istekte de tek saga oluşur; bunu veritabanındaki unique kısıt garanti eder. Farklı anahtarla gelen aynı içerik **yeni** bir havaledir: müşteri aynı kişiye aynı tutarı bilerek iki kez gönderebilir.
+Eş zamanlı iki istekte de tek saga oluşur; bunu veritabanındaki unique kısıt garanti eder. Farklı anahtarla gelen aynı içerik **yeni** bir havaledir: müşteri aynı kişiye aynı tutarı bilerek iki kez gönderebilir. Havalenin ve hisse emrinin anahtarları birbirinden bağımsızdır.
 
 ### 5.2 Katılımcı aynı çağrıyı iki kez alırsa
 
@@ -217,6 +239,22 @@ Bloke isteği timeout olup yolda gecikebilir ve release ondan önce varabilir. `
 
 Bakiye değişikliği ile bloke durumu aynı veritabanı transaction'ında, satır kilidiyle yazılır.
 
+### 5.4 Aynı bakiyeyi paylaşan işlemler (K5)
+
+İstekler aynı hesaba aynı anda, farklı `transfer` ve `account` örneklerinden gelebilir. Bakiyeyi `account` veritabanındaki **satır kilidi** korur; Redis kilidi ya da ayrı bir kilit tablosu yoktur. Bloke tek bir koşullu `UPDATE`'tir:
+
+```sql
+UPDATE account
+SET held = held + :amount
+WHERE iban = :iban AND balance - held >= :amount
+```
+
+İkinci `UPDATE`, ilkinin transaction'ı bitene kadar bekler ve koşulu güncel bakiyeyle yeniden değerlendirir. Kilidi tutan çökerse bağlantısı kopar ve kilit hemen kalkar. Diğer seçeneklerle karşılaştırma `SPEC-hisse.md` 3'tedir.
+
+- **Satır kilidi** yalnızca `account`'un kendi transaction'ı boyunca (milisaniyeler), **bloke** ise işlem sonuçlanana kadar durur. Hesap saga boyunca kilitlenmez; sonucu belirsiz bir havale, kalan bakiyeyle yapılan işlemi bekletmez.
+- Para başka bir işlemin blokesindeyse ikinci işlem beklemez, `INSUFFICIENT_FUNDS` ile reddedilir. Kilidi önce alan önce kullanır; bu, isteklerin müşteriden çıkış sırası olmayabilir.
+- Kilit sırası her zaman önce bloke, sonra hesaptır; tersi deadlock'a yol açabilir.
+
 ## 6. Çökme ve devam etme
 
 ### 6.1 Çalışma modeli
@@ -239,14 +277,17 @@ Diğer adımlarda yarım kalan deneme aynı kimlikle tekrarlanır; 5.2 bunu güv
 
 ## 7. API sözleşmeleri
 
-Sözleşmeler `contracts/` altındadır ve koddan önce değişir: REST için OpenAPI 3.1 (`*.yaml`), gRPC için `*.proto`, olay için `transfer-events.schema.json`. REST hataları RFC 9457 `application/problem+json` biçimindedir ve makinenin okuyacağı bir `code` alanı taşır. Tutarlar metindir (`"1250.00"`).
+Sözleşmeler `contracts/` altındadır ve koddan önce değişir: REST için OpenAPI 3.1 (`*.yaml`), gRPC için `*.proto`, olaylar için `transfer-events.schema.json` ve `stock-order-events.schema.json`. REST hataları RFC 9457 `application/problem+json` biçimindedir ve makinenin okuyacağı bir `code` alanı taşır. Tutarlar metindir (`"1250.00"`).
 
 | Servis | REST | Başarı | Hatalar |
 |---|---|---|---|
 | transfer | `POST /transfers` | `202` | `400`, `409 IDEMPOTENCY_KEY_REUSED` |
 | transfer | `GET /transfers/{transferId}` | `200` | `404` |
+| transfer | `POST /stock-orders` | `202` | `400`, `409 IDEMPOTENCY_KEY_REUSED` |
+| transfer | `GET /stock-orders/{orderId}` | `200` | `400`, `404` |
 | account | `GET /accounts/{iban}` | `200` | `400`, `404`, `503` |
 | fast-gateway | `PUT /simulator/behaviors/{receiverIban}` | `204` | `400`, `503` |
+| stock | `PUT /simulator/behaviors/{symbol}` | `204` | `400`, `503` |
 | hepsi | `GET /actuator/health` | `200` | `503` |
 
 | Servis | gRPC | İş retleri |
@@ -254,15 +295,16 @@ Sözleşmeler `contracts/` altındadır ve koddan önce değişir: REST için Op
 | fraud | `FraudService/CheckTransfer` | `FRAUD_LIMIT_EXCEEDED`, `FRAUD_BLACKLISTED` |
 | account | `HoldService/PlaceHold`, `CaptureHold`, `ReleaseHold` | `INSUFFICIENT_FUNDS`, `ACCOUNT_NOT_FOUND` (yalnızca bloke) |
 | fast-gateway | `PaymentService/SendPayment`, `GetPayment` | `RECEIVER_ACCOUNT_CLOSED`, `FAST_REJECTED` |
+| stock | `OrderService/PlaceOrder`, `GetOrder` | `STOCK_REJECTED` |
 
 gRPC hataları 19.3.2'dedir.
 
-**Simülatör davranışı:** `PUT /simulator/behaviors/{receiverIban}` gövdesi `mode` ve isteğe bağlı `times` alır (`times` dolunca `ACCEPT`'e döner). Yalnızca testler ve demo kullanır, `transfer` bu adresi çağırmaz.
+**Simülatör davranışı:** `fast-gateway`'de alıcı IBAN'a, `stock`'ta hisse koduna göre ayarlanır. `PUT /simulator/behaviors/...` gövdesi `mode` ve isteğe bağlı `times` alır (`times` dolunca `ACCEPT`'e döner). Yalnızca testler ve demo kullanır, `transfer` bu adresi çağırmaz.
 
 | `mode` | Davranış |
 |---|---|
 | `ACCEPT` (varsayılan) | Kabul eder |
-| `REJECT` | `RECEIVER_ACCOUNT_CLOSED` ile reddeder |
+| `REJECT` | `RECEIVER_ACCOUNT_CLOSED`, hissede `STOCK_REJECTED` ile reddeder |
 | `UNAVAILABLE` | `TEMPORARILY_UNAVAILABLE` hatası döner, işlemez |
 | `ACCEPT_NO_RESPONSE` | Kabul eder, kaydeder, cevap vermez |
 | `DROP_NO_RESPONSE` | Kaydetmez, cevap vermez |
@@ -272,12 +314,15 @@ gRPC hataları 19.3.2'dedir.
 | Veritabanı | Tablo | Önemli alanlar ve kısıtlar |
 |---|---|---|
 | transfer | `transfer` | `id`, `idempotency_key` (unique), IBAN'lar, `amount`, `status`, `failure_code`, `attention_required`, `workflow_started` |
+| transfer | `stock_order` | `id`, `idempotency_key` (unique), `sender_iban`, `symbol`, `quantity`, `price`, `amount`; durum alanları `transfer` ile aynı |
 | transfer | `outbox` | `id`, `aggregateid` (unique), `type`, `payload`; satırlar değişmez ve silinmez (18.3.1) |
 | account | `account` | `iban`, `balance`, `held`; `CHECK (held >= 0 AND balance >= held)` |
-| account | `hold` | `transfer_id` (PK), `iban`, `amount`, `state`; mezar taşında `iban` ve `amount` boştur |
+| account | `hold` | `transfer_id` (PK; havalenin ya da emrin kimliği), `iban`, `amount`, `state`; mezar taşında `iban` ve `amount` boştur |
 | fraud | `fraud_check`, `blacklist` | `transfer_id` (PK), karar; kara listedeki IBAN |
 | fast-gateway | `payment`, `behavior` | `transfer_id` (PK), karar; simülatör ayarı |
+| stock | `stock_order`, `behavior` | `order_id` (PK), karar; simülatör ayarı |
 | notification | `notification` | `transfer_id` (PK), sonuç, içerik |
+| notification | `stock_order_notification` | `order_id` (PK), sonuç, içerik |
 
 Tutarlar `NUMERIC(19,2)`, zamanlar `TIMESTAMPTZ`. Kullanılabilir bakiye = `balance - held`. Capture ikisini de düşürür, release yalnızca `held`'i düşürür.
 
@@ -301,7 +346,7 @@ Tutarlar `NUMERIC(19,2)`, zamanlar `TIMESTAMPTZ`. Kullanılabilir bakiye = `bala
 ./mvnw -pl transfer verify -Dit.test=UncertainPaymentIT
 ./mvnw -pl e2e-tests -am verify              # uçtan uca testler
 ./mvnw spotless:apply                        # biçimlendir
-docker compose up --build -d --wait          # beş servis, beş veritabanı, Temporal, Kafka ve Debezium
+docker compose up --build -d --wait          # altı servis (transfer ve account üçer örnek), Temporal, Kafka ve Debezium
 docker compose down -v                       # durdur, veriyi sil
 ```
 
@@ -310,19 +355,19 @@ docker compose down -v                       # durdur, veriyi sil
 ```
 pom.xml                  üst POM
 compose.yaml             yerel ortam
-contracts/               REST (*.yaml), gRPC (*.proto) ve olay (transfer-events.schema.json) sözleşmeleri
+contracts/               REST (*.yaml), gRPC (*.proto) ve olay (*.schema.json) sözleşmeleri
 debezium/                outbox connector'ının ayarı
 transfer/                orchestrator
   src/main/java/com/bank/transfer/
     api/                 controller, istek/cevap kayıtları, hata çevirisi
     workflow/            Temporal workflow'u, activity'ler, tekrar deneme ayarları
-    client/              üç katılımcının gRPC istemcisi, cevap sınıflandırma
+    client/              dört katılımcının gRPC istemcisi, cevap sınıflandırma
     persistence/         JdbcClient repository'leri, outbox
   src/main/resources/db/migration/
   src/test/java/         *Test (birim), *IT (entegrasyon)
-account/  fraud/  fast-gateway/    grpc/ paketinde sunucu, service/ ve persistence/
+account/  fraud/  fast-gateway/  stock/    grpc/ paketinde sunucu, service/ ve persistence/
 notification/            messaging/ paketinde Kafka tüketicisi
-e2e-tests/               gerçek beş servisle senaryolar; üretim kodu içermez
+e2e-tests/               gerçek altı servisle senaryolar; üretim kodu içermez
 ```
 
 Ortak Java modülü yoktur. Her modül ihtiyacı olan `.proto` dosyasından kendi kodunu üretir.
@@ -353,7 +398,7 @@ public sealed interface CallOutcome {
 | Katılımcı entegrasyonu | Idempotency, bloke durum tablosu (5.3), eş zamanlılık | Gerçek PostgreSQL ve gRPC portu; `notification`'da gerçek Kafka |
 | Orchestrator entegrasyonu | Tüm hata senaryoları, çökmeden devam | Gerçek PostgreSQL ve Temporal, sahte gRPC sunucuları |
 | Sözleşme | REST cevapları ve olaylar `contracts/` ile uyumlu | Şema doğrulaması; gRPC'yi üretilen kod korur |
-| Uçtan uca | Mutlu yol ve kritik hatalar gerçek beş servisle | Testcontainers, simülatör modları, konteyner öldürme |
+| Uçtan uca | Mutlu yol ve kritik hatalar gerçek altı servisle, `transfer` ve `account` üçer örnekle | Testcontainers, simülatör modları, konteyner öldürme |
 
 - 14. bölümdeki her kriterin en az bir testi olur ve test adında kriter numarası geçer (`ac12_...`). Yüzde kapsam hedefi yerine bu izlenir.
 - H2 kullanılmaz. Testlerde sabit `sleep` yerine Awaitility kullanılır.
@@ -361,7 +406,7 @@ public sealed interface CallOutcome {
 
 ## 14. Başarı kriterleri
 
-AC-39..AC-43 `SPEC-temporal.md` 9'da, AC-52..AC-60 18.5'te, AC-61..AC-68 19.5'tedir. Katılımcıların cevaplarında `503`, `TEMPORARILY_UNAVAILABLE` hatasını; `404`, "kayıtlı değil" cevabını; `409` ve `422` çakışma ve iş reddini anlatır.
+AC-39..AC-43 `SPEC-temporal.md` 9'da, AC-44..AC-51 (hisse alımı ve ortak bakiye) `SPEC-hisse.md` 5'te, AC-52..AC-60 18.5'te, AC-61..AC-68 19.5'tedir. Katılımcıların cevaplarında `503`, `TEMPORARILY_UNAVAILABLE` hatasını; `404`, "kayıtlı değil" cevabını; `409` ve `422` çakışma ve iş reddini anlatır.
 
 Aksi yazmıyorsa başlangıç: bakiye 1.000,00, bloke 0, havale tutarı 100,00. "FAST'e gitmedi" ifadesi, karşı bankaya hiç ödeme gönderilmedi demektir.
 
@@ -409,7 +454,7 @@ Aksi yazmıyorsa başlangıç: bakiye 1.000,00, bloke 0, havale tutarı 100,00. 
 - **AC-25** Aynı anahtar ve içerikle art arda iki istek aynı `transferId`'yi alır; bakiye bir kez düşer.
 - **AC-26** Aynı anahtarla eş zamanlı 20 istek tek havale ve tek workflow oluşturur.
 - **AC-27** Aynı anahtar farklı tutarla gelirse `409 IDEMPOTENCY_KEY_REUSED`; ilk havale etkilenmez.
-- **AC-28** Üç gRPC katılımcısının her birinde aynı çağrı iki kez yapılınca iki cevap aynıdır ve etki bir kez oluşur. Capture ve release dahildir. `notification`'ın karşılığı AC-55'tir.
+- **AC-28** Dört gRPC katılımcısının her birinde aynı çağrı iki kez yapılınca iki cevap aynıdır ve etki bir kez oluşur. Capture ve release dahildir. `notification`'ın karşılığı AC-55'tir.
 - **AC-29** Yetersiz bakiye reddinden sonra hesaba para gelse de aynı `transferId` ile bloke isteği yine `422` alır. Karşı bankanın reddi için de aynısı geçerlidir.
 - **AC-30** Release blokeden önce ulaşırsa `200` alır; sonradan gelen bloke isteği `409 HOLD_ALREADY_RELEASED` alır, bloke 0 kalır.
 - **AC-31** Aynı `transferId` için eş zamanlı bloke ve release hangi sırayla işlenirse işlensin sonunda bloke 0'dır.
@@ -434,7 +479,8 @@ Aksi yazmıyorsa başlangıç: bakiye 1.000,00, bloke 0, havale tutarı 100,00. 
 - Uzak çağrıyı yalnızca activity'de yap; o sırada veritabanı transaction'ı açık tutma.
 - Yayınlanmış workflow'un akışını `Workflow.getVersion` ile değiştir.
 - Commit'ten önce `./mvnw clean verify` çalıştır.
-- Loglarda `transferId` bulunsun, IBAN maskelensin.
+- Loglarda `transferId` ya da `orderId` bulunsun, IBAN maskelensin.
+- Bakiye kontrolünü ve değişikliğini tek `UPDATE`'te tut (5.4).
 
 **Önce sor**
 - Yeni bağımlılık eklemek ya da sürüm değiştirmek
@@ -442,7 +488,8 @@ Aksi yazmıyorsa başlangıç: bakiye 1.000,00, bloke 0, havale tutarı 100,00. 
 - `SPEC-temporal.md` 3.3'teki sayıları, saga adımlarını ya da durumlarını değiştirmek
 
 **Asla**
-- Sonucu belirsiz bir FAST denemesi varken release yapma.
+- Sonucu belirsiz bir FAST denemesi ya da hisse emri varken release yapma.
+- Bakiyeyi Java kilidiyle (`synchronized`) ya da bellekte koruma; `account`'un öteki örnekleri bunu görmez.
 - Servisler arasında ortak Java kütüphanesi ya da ortak veritabanı kullanma.
 - Para için `double` ya da `float` kullanma.
 - Başarısız testi silerek ya da devre dışı bırakarak derlemeyi geçirme.
@@ -457,10 +504,12 @@ Aksi yazmıyorsa başlangıç: bakiye 1.000,00, bloke 0, havale tutarı 100,00. 
 | Gerçek FAST entegrasyonu | İstek gereği. Gerçek karşı taraf, ödeme kimliğine göre tekilleştirme ve sorgulama sunmuyorsa 4.3 yeniden tasarlanmalıdır. |
 | `MANUAL_REVIEW` için operatör API'si | Kimlik doğrulama olmadan açılması güvenli değildir. |
 | Havale iptali, ileri tarihli havale | İstekte yok. |
+| Hisse satışı, portföy, canlı fiyat, kısmi gerçekleşme, komisyon | Hisse servisi, bakiyeyi paylaşan ikinci işlem türü olarak simülatördür. |
+| Yetersiz bakiyede sıraya alıp bekletme | İşlem hemen reddedilir (5.4). |
 
 ## 17. Karara bağlanan sorular
 
-V1 için açık soru yok; 18. bölümün kararları 18.8'de, 19. bölümünkiler 19.8'dedir. 2026-12-22'de onaylananlar:
+V1 için açık soru yok; 18. bölümün kararları 18.8'de, 19. bölümünkiler 19.8'de, hisse alımınınkiler `SPEC-hisse.md` 8'dedir. 2026-12-22'de onaylananlar:
 
 1. Bildirim başarısız havalede de gider.
 2. Timeout'tan sonra karşı banka ne kadar geç dönerse dönsün, sorgu `404` alırsa ödeme aynı kimlikle yeniden gönderilir; süre sınırı yoktur.
@@ -510,9 +559,9 @@ Fraud, bloke, FAST, capture ve release doğrudan çağrıdır (gRPC, 19. bölüm
 | Kolon | Değer |
 |---|---|
 | `id` (UUID, PK) | Olayın kimliği |
-| `aggregatetype` | `transfer`; topic adını belirler |
-| `aggregateid` (benzersiz) | `transferId`; Kafka mesajının anahtarı olur |
-| `type` | `TransferFinished` |
+| `aggregatetype` | `transfer` ya da `stock-order`; topic adını belirler |
+| `aggregateid` (benzersiz) | `transferId` ya da `orderId`; Kafka mesajının anahtarı olur |
+| `type` | `TransferFinished` ya da `StockOrderFinished` |
 | `payload` (`jsonb`) | Olayın içeriği |
 | `created_at` | Yazılma zamanı |
 
@@ -539,9 +588,11 @@ Topic `transfer.events`, 3 partition. Sözleşme: `contracts/transfer-events.sch
 - Olay açık IBAN ve tutar taşır; bildirim metni bunlardan üretilir. Temporal geçmişinde yine bulunmazlar (AC-41). Kafka'da 7 gün saklanırlar.
 - Yeni alan eklenebilir, tüketici tanımadığı alanı yok sayar. Alan silmek ya da anlamını değiştirmek yeni bir `eventType` gerektirir.
 
+Hisse emrinin olayı `stock-order.events` topic'ine gider (`contracts/stock-order-events.schema.json`). `receiverIban` yerine `symbol`, `quantity` ve `price` taşır; bu bölümdeki diğer kurallar aynıdır, hatalı mesajları `stock-order.events.notification.dlt`'ye gider.
+
 #### 18.3.3 Debezium
 
-- Kafka Connect içinde tek connector: `transfer-db`'nin yalnızca `outbox` tablosunu okur, Outbox Event Router ile `transfer.events`'e yazar.
+- Kafka Connect içinde tek connector: `transfer-db`'nin yalnızca `outbox` tablosunu okur, Outbox Event Router ile `transfer.events` ve `stock-order.events`'e yazar.
 - PostgreSQL'in kendi eklentisi `pgoutput` kullanılır. `transfer-db` `wal_level=logical` ile çalışır; publication'ı Flyway migration'ı oluşturur.
 - Connector ayarı depoda durur (`debezium/transfer-outbox.json`). Compose'daki `debezium-connector` servisi bunu `PUT` ile yükler, düşmüşse yeniden başlatır; tekrar çalışması zararsızdır. Servis açık kalır ve sağlık durumu connector'ın çalıştığını gösterir.
 - **Debezium uzun süre kapalı kalırsa** PostgreSQL okunmamış WAL'ı saklar ve disk dolabilir, bu da havaleleri durdurur. Bu yüzden `max_slot_wal_keep_size=1GB` verilir. Sınır aşılırsa slot geçersiz olur ve connector yeniden kurulmalıdır; olaylar `outbox` tablosundan yeniden üretilir.
@@ -595,7 +646,7 @@ notification/                            Kafka consumer; bildirim API'si silinir
 compose.yaml                             kafka, connect ve connector kurulumu eklenir
 ```
 
-Yerel portlar (yalnızca 127.0.0.1): Kafka `19092`, Connect `18083`, Kafka UI `18080` (`admin`/`admin`). Yaygın `8083`, hisse planındaki `transfer` örneklerine ayrılmıştır.
+Yerel portlar (yalnızca 127.0.0.1): Kafka `19092`, Connect `18083`, Kafka UI `18080` (`admin`/`admin`). Connect'in alışılmış portu `8083`'ü `transfer` örnekleri kullanır.
 
 Komutlar değişmez (`./mvnw clean verify`, `docker compose up -d --build --wait`). Akışı elle izlemek için:
 
@@ -646,8 +697,6 @@ Yeniler:
 
 Kapsam dışı: gerçek SMS ya da e-posta, `notification`'dan `transfer`'e geri bildirim, bildirim sorgulama API'si, DLT'yi yeniden işleme aracı, `outbox` temizliği, Schema Registry, Kafka kimlik doğrulaması ve çoklu broker, diğer adımların asenkron yapılması.
 
-**`SPEC-hisse.md`'ye etkisi:** 4.4'teki `PUT /stock-order-notifications/{orderId}` ucu açılmaz. Hisse emrinin sonucu da aynı `outbox` tablosundan, `stock-order.events` topic'iyle gider. #47 ve #49 buna göre güncellendi ve bu değişiklikten sonra yapılır.
-
 ### 18.8 Karara bağlanan sorular
 
 1. **Reddedilen ve başarısız havaleler de olay üretir**; yalnızca onaylananlar gitseydi müşteri reddi öğrenemezdi.
@@ -697,7 +746,7 @@ gRPC'ye geçen REST uçları silindi; aynı iş için iki giriş yoktur.
 
 #### 19.3.1 Sözleşme
 
-`contracts/` altında `account.proto`, `fraud.proto` ve `fast_gateway.proto` bulunur. Her servis ihtiyacı olan dosyadan **kendi** kodunu üretir; ortak Java modülü yine yoktur. Üretilen kod depoya girmez.
+`contracts/` altında `account.proto`, `fraud.proto`, `fast_gateway.proto` ve `stock.proto` bulunur. Her servis ihtiyacı olan dosyadan **kendi** kodunu üretir; ortak Java modülü yine yoktur. Üretilen kod depoya girmez.
 
 ```protobuf
 syntax = "proto3";
@@ -743,6 +792,8 @@ message PlaceHoldResponse {
 | `FraudService` | `CheckTransfer` | onay; `FRAUD_LIMIT_EXCEEDED`, `FRAUD_BLACKLISTED` |
 | `PaymentService` | `SendPayment` | kabul; `RECEIVER_ACCOUNT_CLOSED`, `FAST_REJECTED` |
 | | `GetPayment` | kabul, ret (nedeniyle) ya da **kayıtlı değil** |
+| `OrderService` | `PlaceOrder` | gerçekleşti; `STOCK_REJECTED` |
+| | `GetOrder` | gerçekleşti, ret ya da **kayıtlı değil** |
 
 - Tutar metindir; `double` ve `float` kullanılmaz.
 - Boş `oneof` ve `UNSPECIFIED` geçerli sonuç sayılmaz, çağıran `UNKNOWN` görür. Yeni eklenen, istemcinin tanımadığı bir ret kodu da böyledir.
@@ -795,10 +846,10 @@ Yanlış sınıflandırmanın iki yönü eşit değildir. `NOT_PROCESSED`'i `UNK
 
 #### 19.3.4 İstemci
 
-- **Süreler** 4.4'teki gibidir: bağlantı 1 sn; cevap 2 sn, FAST'te 5 sn. gRPC'nin deadline'ı bağlantıyı da kapsar, bu yüzden bağlantı ve cevap süresinin toplamıdır (3 ve 6 sn). Her çağrıda deadline zorunludur; gRPC'nin varsayılanı sınırsız beklemektir.
+- **Süreler** 4.4'teki gibidir: bağlantı 1 sn; cevap 2 sn, FAST'te ve hisse emrinde 5 sn. gRPC'nin deadline'ı bağlantıyı da kapsar, bu yüzden bağlantı ve cevap süresinin toplamıdır (3 ve 6 sn). Her çağrıda deadline zorunludur; gRPC'nin varsayılanı sınırsız beklemektir.
 - **Otomatik tekrar kapalıdır** (`disableRetry`). gRPC bazı çağrıları kendiliğinden yeniden gönderir; her deneme Temporal geçmişinde görünmelidir.
 - **Yeniden bağlanma:** Kopan kanal giderek uzayan aralıklarla bağlanmayı dener ve arada gelen çağrıları hemen reddeder. Düzelen servis bu yüzden geç fark edilebilir, FAST'in 5 denemesi boşa gidebilir. İstemci, kanal hata durumundaysa çağrıdan önce beklemeyi sıfırlar (`resetConnectBackoff`) ve bağlantıya bağlantı süresi (1 sn) kadar zaman tanır; bu süre deadline'ın içindedir.
-- **Birden çok örnek:** Kanal `dns:///` adresiyle ve `round_robin` ile açılır. gRPC'nin varsayılanı bütün çağrıları tek bağlantıdan, yani tek örneğe gönderir; `account` üç örneğe çıkınca (`SPEC-hisse.md` 4.5) yük dağılmazdı.
+- **Birden çok örnek:** Kanal `dns:///` adresiyle ve `round_robin` ile açılır. gRPC'nin varsayılanı bütün çağrıları tek bağlantıdan, yani tek örneğe gönderir; `account`'un üç örneğinden ikisi boş dururdu.
 - **Havale kimliği loglar için de gider.** Bir client interceptor, `transferId`'yi her çağrının metadata'sına `x-transfer-id` olarak koyar. İş kararı buna dayanmaz; tekilleştirme mesajdaki `transfer_id` iledir. Yeni bir kimlik üretilmez, havalenin kimliği bütün adımlarda ortaktır.
 
 #### 19.3.5 Sunucu
@@ -810,6 +861,7 @@ Yanlış sınıflandırmanın iki yönü eşit değildir. `NOT_PROCESSED`'i `UNK
 | `account` | 8182 | 9182 |
 | `fraud` | 8282 | 9282 |
 | `fast-gateway` | 8382 | 9382 |
+| `stock` | 8582 | 9582 |
 
 - İş mantığı değişmez: gRPC sınıfları, bugünkü controller'lar gibi var olan servis sınıflarını çağırır. Idempotency, bloke tablosu (5.3) ve doğrulama kuralları aynıdır.
 - `ACCEPT_NO_RESPONSE` ve `DROP_NO_RESPONSE` modlarında çağrı thread tutmadan cevapsız bırakılır. `UNAVAILABLE` modu, `TEMPORARILY_UNAVAILABLE` ayrıntılı hata döner.
@@ -852,7 +904,7 @@ grpcurl -plaintext -d '{"transfer_id":"7d0f5c3e-2a4b-4a53-9c1e-0b8f6d1a2c34"}' \
 
 Var olan bütün kriterler yeşil kalır; hata senaryoları gRPC karşılıklarıyla sınanır. Değişen:
 
-- **AC-28** Üç gRPC katılımcısı için geçerlidir.
+- **AC-28** gRPC katılımcılarının hepsi için geçerlidir.
 - **AC-38** Olaylar ve kalan REST uçları şemayla doğrulanır. gRPC'nin biçimini üretilen kod, içerik kurallarını (IBAN, tutar, UUID) katılımcı testleri korur.
 
 Yeniler:
@@ -862,7 +914,7 @@ Yeniler:
 - **AC-63** Karşı banka ödemeyi kaydettikten sonra bağlantı koparsa havale belirsiz sayılır: bloke kalkmaz, önce sorgu yapılır, tek ödemeyle `COMPLETED` olur.
 - **AC-64** FAST kapalıyken gönderilen havale 5 denemeden sonra `FAST_UNAVAILABLE` olur ve bloke kalkar; "bağlanılamadı" belirsizlik sayılmaz.
 - **AC-65** Katılımcı 1 dakika kapalı kalıp açılınca sonraki ilk deneme ona ulaşır.
-- **AC-66** İki `account` örneği varken çağrılar ikisine de dağılır.
+- **AC-66** Birden çok `account` örneği varken çağrılar hepsine dağılır.
 - **AC-67** Kütüphanenin ürettiği hiçbir hata ret sayılmaz: ayrıntısız her gRPC hata kodu için FAST adımında release çağrılmaz.
 - **AC-68** `v1-*` ve `v2-*` geçmişleri değişmeden oynatılır; REST'li sürümle başlamış bir havale gRPC'li sürümle tamamlanır.
 
@@ -872,8 +924,7 @@ Yeniler:
 
 - **Sınıflandırma kütüphanenin iç davranışına dayanır.** Neden zincirindeki istisnalar belgelenmiş bir söz değildir; grpc-java sürümü değişince farklı olabilir. AC-62 bunu her derlemede sınar. Neden kaybolursa sonuç `UNKNOWN` olur, para güvendedir ama AC-64 düşer.
 - **Elle deneme zorlaşır.** Bloke, fraud ve ödeme artık `curl` ile çağrılamaz. Tarayıcı ve genel HTTP araçları da göremez.
-- **Yeni örnekler geç fark edilir.** İstemci DNS'e yalnızca bağlantı sorunlarında yeniden bakar; sonradan eklenen `account` örneği hemen yük almayabilir. Aşama 6'da örnek sayısı baştan sabittir.
-
+- **Yeni örnekler geç fark edilir.** İstemci DNS'e yalnızca bağlantı sorunlarında yeniden bakar; sonradan eklenen `account` örneği hemen yük almayabilir. Yerel ortamda örnek sayısı baştan sabittir.
 
 ### 19.7 Sınırlar
 
@@ -884,8 +935,6 @@ Yeniler:
 - **Asla:** İş reddini gRPC hata koduyla taşıma. `UNAVAILABLE` kodunu tek başına "işlenmedi" sayma. gRPC'nin otomatik tekrarını açma.
 
 Kapsam dışı: müşteri API'sinin gRPC olması, streaming, TLS/mTLS, service mesh ve L7 yük dengeleyici, gRPC-Gateway, `buf` ile uyumluluk denetimi.
-
-**`SPEC-hisse.md`'ye etkisi:** `stock` servisinin emir ve sorgu uçları baştan gRPC yazılır (gRPC portu 9582), simülatör ayarı REST kalır. Bu değişiklik bu yüzden Aşama 6'dan önce yapılmalıdır; #44, #45, #46, #48 ve #49 planlamada güncellenir. #43 (`account` üç örnek) AC-66'nın üstüne kurulur.
 
 ### 19.8 Karara bağlanan sorular
 
@@ -908,8 +957,8 @@ PR'ı inceleyen kişi, kodu kendi makinesinde çalıştırmadan üç soruya ceva
 | İş | PR açılınca ya da güncellenince | Sürüm etiketi (`v*`) gönderilince |
 |---|---|---|
 | Lint | hep | hep |
-| Servis testleri ve coverage | yalnızca etkilenen servisler | beşi de |
-| Docker imajları | yalnızca etkilenen servisler, yalnızca derlenir | beşi de; testler geçince GHCR'a gönderilir |
+| Servis testleri ve coverage | yalnızca etkilenen servisler | altısı da |
+| Docker imajları | yalnızca etkilenen servisler, yalnızca derlenir | altısı da; testler geçince GHCR'a gönderilir |
 | Uçtan uca testler | çalışmaz | hep |
 | Coverage yorumu | en az bir servis test edildiyse | yok; sonuç sonraki PR'lar için saklanır |
 
@@ -917,18 +966,18 @@ PR'ı inceleyen kişi, kodu kendi makinesinde çalıştırmadan üç soruya ceva
 
 `main`'e birleştirme hiçbir iş başlatmaz. Bütün işler `v` ile başlayan bir etiket gönderilince çalışır (`git tag v1.0.0 && git push origin v1.0.0`). Sürüm çalışmaları aynı anda çalışmaz; süren iptal edilmez, yenisi onu bekler.
 
-Etikette beş servisin de test edilmesinin iki nedeni var: PR'ların karşılaştırılacağı tam bir coverage tablosu gerekir ve ayrı ayrı yeşil olan iki PR birleşince bozulabilir.
+Etikette altı servisin de test edilmesinin iki nedeni var: PR'ların karşılaştırılacağı tam bir coverage tablosu gerekir ve ayrı ayrı yeşil olan iki PR birleşince bozulabilir.
 
 **Etkilenen servis** değişen dosyadan bulunur:
 
 | Değişen dosya | Test | İmaj |
 |---|---|---|
-| `transfer/`, `account/`, `fraud/`, `fast-gateway/`, `notification/` | o servis | o servis |
-| `contracts/`, kök `pom.xml`, `mvnw`, `.mvn/`, `.github/` | beşi de | beşi de |
-| `Dockerfile`, `.dockerignore`, `compose.yaml` | yok | beşi de |
+| `transfer/`, `account/`, `fraud/`, `fast-gateway/`, `stock/`, `notification/` | o servis | o servis |
+| `contracts/`, kök `pom.xml`, `mvnw`, `.mvn/`, `.github/` | altısı da | altısı da |
+| `Dockerfile`, `.dockerignore`, `compose.yaml` | yok | altısı da |
 | `e2e-tests/`, `debezium/` | yok (lint, uçtan uca testleri derler) | yok |
 | `*.md`, `tasks/`, `kafka-ui/`, `redocly.yaml`, `.gitignore` | yok | yok |
-| Listede olmayan her dosya | beşi de | beşi de |
+| Listede olmayan her dosya | altısı da | altısı da |
 
 Son satır bilinçlidir: yeni bir klasör unutulursa fazla test çalışır, eksik test çalışmaz. Karşılaştırma son commit'le değil PR'ın tamamıyla yapılır; son commit yalnızca README'yi değiştirse bile PR'daki servisin testi yine çalışır.
 
@@ -1010,8 +1059,8 @@ python3 -m unittest discover .github/scripts/tests
 
 ### 20.7 Başarı kriterleri
 
-- **AC-69** Yalnızca `account/` değişen PR'da `account`'un testi ve imajı çalışır, diğer dördününki çalışmaz.
-- **AC-70** `contracts/` ya da kök `pom.xml` değişen PR'da beş servisin testi de çalışır. Tanınmayan dosyada da böyledir.
+- **AC-69** Yalnızca `account/` değişen PR'da `account`'un testi ve imajı çalışır, diğerlerininki çalışmaz.
+- **AC-70** `contracts/` ya da kök `pom.xml` değişen PR'da altı servisin testi de çalışır. Tanınmayan dosyada da böyledir.
 - **AC-71** Yalnızca doküman değişen PR'da servis testi ve imaj derlemesi çalışmaz, `ci` kontrolü yeşil olur.
 - **AC-72** Uçtan uca testler PR'da ve `main`'e birleşmede çalışmaz, her sürüm etiketinde çalışır.
 - **AC-73** Düşen test, biçim hatası ya da derlenmeyen imaj `ci` kontrolünü kırmızı yapar.
@@ -1019,7 +1068,7 @@ python3 -m unittest discover .github/scripts/tests
 - **AC-75** Tablodaki değişim, PR ile son tam çalışmanın değerlerinin farkıdır. Karşılaştırma yoksa sıfır değil `—` yazar.
 - **AC-76** Yazma yetkisi olmayan PR'da işler çalışır, tablo çalışma özetine yazılır, `ci` yetki yüzünden kırmızı olmaz.
 - **AC-77** `ci` kontrolü kırmızıyken ya da bitmemişken PR `main`'e birleştirilemez.
-- **AC-78** Sürüm etiketinde bütün testler yeşilse beş servisin imajı GHCR'da o commit'in SHA'sı ve sürüm adıyla bulunur, en büyük sürümse `latest` de onu gösterir; bir test düşerse hiçbiri değişmez. PR'dan ve `main`'e birleşmeden imaj gönderilmez.
+- **AC-78** Sürüm etiketinde bütün testler yeşilse altı servisin imajı GHCR'da o commit'in SHA'sı ve sürüm adıyla bulunur, en büyük sürümse `latest` de onu gösterir; bir test düşerse hiçbiri değişmez. PR'dan ve `main`'e birleşmeden imaj gönderilmez.
 - **AC-79** Aynı imaj etiketi hem amd64 hem arm64 makinede çalışır.
 
 **Test düzeyi:** Dosyadan servis bulma ve tablo üretme betikleri birim testiyle sınanır. AC-69, AC-71, AC-73 ve AC-74 gerçek PR'larda gözle doğrulanır; iş akışı yerelde çalıştırılamaz. AC-76 için fork gerekir, denenemezse PR'da açıkça yazılır.
@@ -1028,13 +1077,13 @@ python3 -m unittest discover .github/scripts/tests
 
 - **Uçtan uca hata ancak etikette görülür.** Servislerin arasını bozan bir PR yeşil görünüp `main`'i kırabilir ve bu, sonraki sürüm etiketine kadar fark edilmez; o arada birleşen PR'lar arasında nedeni aramak gerekir.
 - **Maven önbelleği.** GitHub, PR'a yalnızca kendi ve hedef dalının önbelleğini verir. `main`'de iş çalışmadığı için `pom.xml` değişince her PR'ın ilk çalışması bağımlılıkları yeniden indirir.
-- **İmajlar ilk gönderimde kapalıdır.** GHCR yeni paketi özel açar, deponun görünürlüğünü almaz. Herkesin çekebilmesi için depo sahibi beş paketi elle açar; açılan paket geri kapatılamaz.
+- **İmajlar ilk gönderimde kapalıdır.** GHCR yeni paketi özel açar, deponun görünürlüğünü almaz. Herkesin çekebilmesi için depo sahibi altı paketi elle açar; açılan paket geri kapatılamaz.
 - **Zamana duyarlı testler.** Bazı testler sürelere dayanıyor ve GitHub makineleri farklı hızda; ilk çalışmalarda yerelde görülmeyen düşüşler çıkabilir. Çözüm testi düzeltmektir, otomatik tekrar açılmaz.
 - **İndirme sınırları.** Her iş imajları Docker Hub'dan yeniden indirir; sınıra takılırsa iş hatasız kodda da düşer ve kontrol zorunlu olduğu için birleştirmeyi bekletir.
 
 ### 20.9 Sınırlar
 
-- **Her zaman:** Yeni servis eklenince (`stock`) 20.2'deki listeye ve test listesine ekle.
+- **Her zaman:** Yeni servis eklenince 20.2'deki listeye ve test listesine ekle.
 - **Önce sor:** İmajı GHCR dışında bir yere ya da PR'dan göndermek, coverage eşiği koymak, birleştirme kuralını değiştirmek, yeni bir action kullanmak.
 - **Asla:** `pull_request_target` ile PR kodu çalıştırma. Düşen testi CI'da atlayarak geçirme.
 
