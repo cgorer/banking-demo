@@ -68,7 +68,9 @@ spec:
     publication.name: transfer_outbox
     publication.autocreate.mode: disabled
     table.include.list: public.outbox
-    snapshot.mode: initial
+    # Arka arkaya iki failover'da slot kaybolabilir. O zaman outbox baştan okunur: satırlar silinmez,
+    # notification tekrarları eler.
+    snapshot.mode: when_needed
     transforms: outbox
     transforms.outbox.type: io.debezium.transforms.outbox.EventRouter
     transforms.outbox.route.topic.replacement: ${routedByValue}.events
