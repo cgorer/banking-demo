@@ -1098,7 +1098,7 @@ Kapsam dışı: dağıtım, `compose.yaml`'ın GHCR imajlarını kullanması, es
 
 ## 21. Değişiklik: müşteri uygulamasıyla contract test
 
-Durum: **onay bekliyor** (2026-12-24), uygulanmadı.
+Durum: **onaylandı** (2026-12-24), henüz uygulanmadı.
 
 Bu bölüm `transfer`'in davranışını değiştirmez; müşteri uygulamasının güvendiği davranışı teste bağlar.
 
