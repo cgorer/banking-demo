@@ -114,6 +114,35 @@ spec:
     kind: GitRepository
     name: flux-system
 ---
+# Okuyacağı tabloyu ve publication'ı transfer'in migration'ı oluşturur.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: testing-cdc
+  namespace: flux-system
+spec:
+  dependsOn:
+    - name: testing-apps
+  interval: 10m
+  retryInterval: 1m
+  timeout: 10m
+  path: ./gitops/base/cdc
+  targetNamespace: testing
+  prune: true
+  wait: true
+  healthCheckExprs:
+    - apiVersion: kafka.strimzi.io/v1
+      kind: KafkaConnect
+      inProgress: "!has(status.observedGeneration) || status.observedGeneration != metadata.generation"
+      current: status.conditions.exists(e, e.type == 'Ready' && e.status == 'True')
+    - apiVersion: kafka.strimzi.io/v1
+      kind: KafkaConnector
+      inProgress: "!has(status.observedGeneration) || status.observedGeneration != metadata.generation"
+      current: status.conditions.exists(e, e.type == 'Ready' && e.status == 'True')
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+---
 # Servisler henüz kullanmadığı için hiçbir adım bunu beklemez.
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization

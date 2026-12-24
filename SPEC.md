@@ -1204,7 +1204,7 @@ Kazanç: PostgreSQL ve Kafka'nın bir kopyası ölünce sistemin çalışmaya de
 ```mermaid
 flowchart LR
     G[("GitHub: main<br/>gitops/")] -->|izler| F["Flux<br/>(Flux Operator + FluxInstance)"]
-    F --> O["operators (ortak)<br/>CloudNativePG, Strimzi"]
+    F --> O["operators (ortak)<br/>CloudNativePG, Strimzi, k6"]
     O --> D
     subgraph E["testing ve prod: her birinde ayrı ayrı"]
         D["data<br/>PostgreSQL ×3, Kafka ×3"] --> T["temporal"]
@@ -1326,6 +1326,7 @@ Sürümler 2026-12-24'te kontrol edildi. CloudNativePG 1.31 ve Flux 2.10, Kubern
 | Temporal | chart 1.10.0, sunucu 1.33.0 |
 | Debezium | 3.8.0.Final |
 | Vault | Bank-Vaults operatörü 1.25.0; Vault 2.0.4 |
+| k6 | operatör 1.8.0 (chart 4.8.0); k6 2.4.0 |
 
 ```text
 gitops/
@@ -1336,6 +1337,7 @@ gitops/
   base/                      data/  temporal/  vault/  apps/  images/  cdc/
   envs/testing/  envs/prod/  namespace; apps/ imaj sürümleri; images/ ImagePolicy, ImageUpdateAutomation
   debezium-plugin/Dockerfile
+  tests/                     dayanıklılık betiği ve k6 yükü
 ```
 
 ```bash
@@ -1347,6 +1349,7 @@ kubectl --context kind-banking-gitops -n flux-system create secret generic githu
 kubectl --context kind-banking-gitops apply -f gitops/flux/flux-instance.yaml
 flux --context kind-banking-gitops get kustomizations --watch
 kubectl --context kind-banking-gitops -n testing port-forward svc/transfer 8082
+python3 gitops/tests/resilience.py                     # testing'de pod siler
 git tag v1.1.0-rc.1 && git push origin v1.1.0-rc.1     # testing'e çıkar
 ```
 
@@ -1371,7 +1374,13 @@ Bütün komutlar kümeyi açıkça yazar; geçerli context başka bir küme olab
 - **AC-97** `rc` etiketi `latest`'i taşımaz.
 - **AC-98** Bir test düşerse imaj gönderilmez, iki ortam da eski sürümde kalır.
 
-**Test düzeyi:** AC-94 CI'dadır. Diğerleri yerel kümede elle doğrulanır; AC-88..AC-92 için `gitops/` altında tekrar çalıştırılabilir bir betik bulunur; pod silen adımlar yalnızca `testing`'de çalışır.
+**Test düzeyi:** AC-94 CI'dadır. Diğerleri yerel kümede elle doğrulanır; AC-88..AC-91 için tekrar çalıştırılabilir bir betik bulunur (`gitops/tests/resilience.py`):
+
+- **Yük:** k6 operatörünün `TestRun` kaynağı 30 saniyede 100 havale ve 20 hisse emri gönderir (`load.js`). Müşteri gibi davranır: cevapsız kalan isteği aynı anahtarla yineler, sonucu sorar.
+- **Arıza:** Yük sürerken betik primary'yi ya da birer Kafka, `transfer` ve `account` pod'unu siler.
+- **Denetim:** Sonunda her işlem için ödeme, capture ve bildirim karşılaştırılır.
+- `TestRun` Flux'un uyguladığı klasörlerde değildir; olsaydı test kendiliğinden başlardı.
+- Pod sildiği için hedefi değiştirilemez: her zaman `kind-banking-gitops` ve `testing`.
 
 ### 22.6 Riskler
 
