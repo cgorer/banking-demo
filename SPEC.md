@@ -1309,7 +1309,7 @@ Depo herkese açıktır, içine parola konmaz. Her rol bir `DatabaseRole` kayna�
 
 #### 22.3.7 Servisler
 
-- **gRPC katılımcıları headless Service'tir.** Normal Service tek IP verir; `transfer` tek bağlantı açar ve bütün çağrılar tek `account` pod'una giderdi. Headless adres bütün pod'ları döner, `round_robin` dağıtır (19.3.4). `transfer` adresleri yalnızca bir bağlantı kopunca yeniden sorar; sonradan açılan pod fark edilsin diye `account` bağlantıları 30 sn'de bir yeniler (`max-age`).
+- **gRPC katılımcıları headless Service'tir** (`fraud` hariç, 22.3.8). Normal Service tek IP verir; `transfer` tek bağlantı açar ve bütün çağrılar tek `account` pod'una giderdi. Headless adres bütün pod'ları döner, `round_robin` dağıtır (19.3.4). `transfer` adresleri yalnızca bir bağlantı kopunca yeniden sorar; sonradan açılan pod fark edilsin diye `account` bağlantıları 30 sn'de bir yeniler (`max-age`).
 - **Sağlık:** `readiness` ve `liveness` Actuator'ın kendi gruplarıdır, veritabanına bakmaz. Baksaydı kısa bir veritabanı kesintisi bütün pod'ları yeniden başlatırdı; servis o sırada `503` / `TEMPORARILY_UNAVAILABLE` dönmeyi zaten bilir.
 - **Kapanma:** Pod'a süren activity'leri bitirmesi için en az 45 sn verilir; `transfer` 30 sn bekler.
 - **Dağılım:** Bir servisin, PostgreSQL'in ve Kafka'nın kopyaları ayrı düğümlere yerleşir.
@@ -1322,9 +1322,12 @@ Servislerin birbiriyle konuşması Kiali'de canlı bir harita olarak görülür 
 - **Istio ambient modundadır:** Pod'lara sidecar eklenmez. Her düğümdeki `ztunnel` trafiği taşır, şifreler ve ölçer. Sidecar her pod'a bellek ekler, biten işlerin (`Job`, k6) kapanmasını da zorlaştırırdı.
 - **`testing`'in tamamı mesh'tedir:** Etiket namespace'tedir (`istio.io/dataplane-mode: ambient`). Servisler, PostgreSQL, Kafka, Temporal, Debezium ve Vault arasındaki trafik de şifrelenir ve haritada görünür. Operatörler ve `port-forward` mesh dışından bağlanır; Istio şifresiz bağlantıyı da kabul eder.
 - **Kafka'nın ağ kuralları:** Strimzi yalnızca Kafka'nın portlarını açar, mesh trafiği ise 15008'den gelir. Ayrı bir `NetworkPolicy` bu portu `testing`'in içinden gelenlere açar. Sonucu: ortamdaki her pod Kafka'nın iç portlarına da ulaşabilir; o portlar yine Strimzi'nin sertifikasını ister.
-- **Harita bağlantı düzeyindedir (L4):** Kimin kimle, ne kadar konuştuğu ve bağlantı hataları görünür. HTTP ve gRPC durum kodları için araya bir waypoint vekili gerekir; kurulmamıştır.
-- **Yük dağıtımı değişmez:** `transfer`, `account` pod'larına kendisi dağıtır (22.3.7).
-- **Prometheus ve Grafana** `kube-prometheus-stack` ile gelir. Veri bir gün tutulur ve kalıcı değildir. Istio'nun yedi hazır panosu Grafana'da `istio` klasöründedir; HTTP panelleri waypoint olmadığı için boş kalır.
+- **Harita bağlantı düzeyindedir (L4):** Kimin kimle, ne kadar konuştuğu ve bağlantı hataları görünür. HTTP ve gRPC durum kodları yalnızca waypoint'ten geçen `fraud` çağrılarında görünür.
+- **`fraud` çağrılarını waypoint taşır ve yeniden dener.** `UNAVAILABLE`, bağlantı hatası ya da 0,9 sn'de gelmeyen cevap başka bir pod'da en çok 2 kez daha denenir; üçü birden `transfer`'in 3 sn'lik süresine sığar. Kısa hatayı mesh yutar, Temporal'ın denemeleri (4.4) uzun kesintiye kalır. En kötü durumda bir havale `fraud`'a 4 x 3 = 12 istek gönderir; karar aynı kimlikle tekrarlandığı için zararsızdır.
+- **`fraud` bu yüzden headless değildir:** Waypoint yalnızca Service adresine giden çağrıyı yakalar, headless adres ise pod IP'si döner. Çağrıları pod'lara waypoint dağıtır; iki kopyadır, çünkü o olmadan `fraud`'a ulaşılamaz.
+- **Diğer servisler waypoint'e alınmaz.** Istio, kural yazılmayan her çağrıyı `UNAVAILABLE` ve `CANCELLED`'da kendiliğinden 2 kez daha dener. FAST ödemesi ve hisse emri için bu yasaktır (4.4); alınırlarsa kendi kurallarında retry kapatılmalıdır.
+- **`account`'un yük dağıtımı değişmez:** `transfer`, pod'larına kendisi dağıtır (22.3.7).
+- **Prometheus ve Grafana** `kube-prometheus-stack` ile gelir. Veri bir gün tutulur ve kalıcı değildir. Istio'nun yedi hazır panosu Grafana'da `istio` klasöründedir; HTTP panelleri yalnızca `fraud` için dolar.
 - **Kiali giriş istemez**, bu yüzden yalnızca okur ve dışarıya açılmaz: `kubectl -n istio-system port-forward svc/kiali 20001`.
 - **Bedeli:** `testing` artık Istio'ya bağlıdır. Mesh'teki pod'un ağı, düğümündeki `ztunnel` çalışmadan kurulamaz; bu yüzden Flux ortamı `mesh` adımından sonra kurar. Kiali, Prometheus ve Grafana ise beklenmez.
 
@@ -1368,6 +1371,7 @@ kubectl --context kind-banking-gitops apply -f gitops/flux/flux-instance.yaml
 flux --context kind-banking-gitops get kustomizations --watch
 kubectl --context kind-banking-gitops -n testing port-forward svc/transfer 8082
 python3 gitops/tests/resilience.py                     # testing'de pod siler
+python3 gitops/tests/fraud_retry.py                    # testing'e bozuk bir fraud pod'u ekler, sonra kaldırır
 git tag v1.1.0-rc.1 && git push origin v1.1.0-rc.1     # testing'e çıkar
 ```
 

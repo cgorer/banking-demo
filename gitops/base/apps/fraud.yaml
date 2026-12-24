@@ -38,9 +38,10 @@ apiVersion: v1
 kind: Service
 metadata:
   name: fraud
+  labels:
+    istio.io/use-waypoint: waypoint
 spec:
-  # Headless: DNS bütün pod'ları döner, transfer çağrıları aralarında dağıtır (SPEC 22.3.7).
-  clusterIP: None
+  # Headless değildir: waypoint yalnızca Service adresine giden çağrıları yakalar (SPEC 22.3.8).
   selector:
     app.kubernetes.io/name: fraud
   ports:
@@ -50,3 +51,22 @@ spec:
     - name: grpc
       port: 9282
       targetPort: grpc
+---
+# Karar yalnızca kayıttır ve aynı kimlikle tekrarlanır; bu yüzden yeniden denemek zararsızdır.
+# Ödeme ve hisse emri mesh'te yeniden denenmez (SPEC 4.4).
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: fraud
+spec:
+  hosts:
+    - fraud
+  http:
+    - route:
+        - destination:
+            host: fraud
+      # En çok 3 x 0,9 sn: transfer'in 3 sn'lik deadline'ına sığar. Süresi dolan denemeyi "reset" kapsar.
+      retries:
+        attempts: 2
+        perTryTimeout: 900ms
+        retryOn: connect-failure,refused-stream,unavailable,reset

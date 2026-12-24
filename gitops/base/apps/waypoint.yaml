@@ -1,0 +1,28 @@
+# SPEC 22.3.8. Yalnızca use-waypoint etiketli Service'e giden çağrılar buradan geçer.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: waypoint
+  labels:
+    istio.io/waypoint-for: service
+spec:
+  gatewayClassName: istio-waypoint
+  listeners:
+    - name: mesh
+      port: 15008
+      protocol: HBONE
+  infrastructure:
+    parametersRef:
+      group: ""
+      kind: ConfigMap
+      name: waypoint
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: waypoint
+data:
+  # Biri ölünce fraud'a ulaşılabilsin.
+  deployment: |
+    spec:
+      replicas: 2

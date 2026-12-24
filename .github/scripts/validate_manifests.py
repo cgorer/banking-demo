@@ -2,7 +2,7 @@
 
 Kullanım: python3 .github/scripts/validate_manifests.py
 Gerekenler: kubectl, helm, yq, kubeconform ve internet.
-Özel kaynakların şeması, depoda yazan chart sürümünün kendi CRD'lerinden çıkarılır. Chart'lar
+Özel kaynakların şeması, depoda yazan chart ve manifest sürümlerinin CRD'lerinden çıkarılır. Chart'lar
 depodaki değerlerle açılır; çıkan kaynaklar da denetlenir.
 """
 
@@ -134,8 +134,9 @@ def main():
         flux = response.read().decode()
 
     rendered = [document for chart in charts for document in parse(chart)]
-    crds = [d for d in rendered + parse(flux) if d["kind"] == "CustomResourceDefinition"]
-    checked = documents + [d for d in rendered if d["kind"] != "CustomResourceDefinition"]
+    everything = documents + rendered
+    crds = [d for d in everything + parse(flux) if d["kind"] == "CustomResourceDefinition"]
+    checked = [d for d in everything if d["kind"] != "CustomResourceDefinition"]
     with tempfile.TemporaryDirectory() as folder:
         write_schemas(crds, Path(folder))
         command = ["kubeconform", "-strict", "-summary", "-kubernetes-version", KUBERNETES]
