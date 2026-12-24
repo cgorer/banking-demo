@@ -1230,7 +1230,7 @@ Flux ve operatörler kendi namespace'lerindedir ve ortaktır; operatör sürüm�
 
 #### 22.3.1 GitOps
 
-- `FluxInstance`, Flux'u kurar ve bu deponun `main` dalındaki `gitops/clusters/kind` klasörünü izler. Depo herkese açık olduğu için parola gerekmez.
+- `FluxInstance`, Flux'u kurar ve bu deponun `main` dalındaki `gitops/clusters/kind` klasörünü izler. Erişim 22.3.2'dedir.
 - Elle yapılan değişiklik geri alınır. Depodan silinen kaynak kümeden de silinir; PostgreSQL ve Kafka bunun dışındadır (`prune: disabled`), çünkü silinmeleri veri kaybıdır.
 - **Hazır olma:** CNPG `Cluster`'ı ilk anda durum bildirmez ve Flux onu hazır sayabilir. Operatör kaynakları için `healthCheckExprs` ile `Ready` koşulu beklenir.
 
@@ -1254,7 +1254,7 @@ flowchart LR
 - **`latest`** yalnızca kararlı sürümde taşınır. Bugünkü iş akışı `v1.1.0-rc.1`'i de en büyük sürüm sayıp `latest`'i ona taşırdı; düzeltilir. Manifestlerde `latest` kullanılmaz.
 - **Geri dönüş:** Yalnızca commit'i geri almak yetmez, otomasyon aynı sürümü yeniden yazar. Önce o ortamın `ImageUpdateAutomation`'ı durdurulur (`suspend: true`, Git'ten), sonra sürüm geri alınır. Kalıcı çözüm yeni bir yama sürümüdür.
 
-**Depoya yazma yetkisi.** Otomasyonun commit atabilmesi için yalnızca bu depoda geçerli, yazabilen bir deploy key gerekir. Anahtarı depo sahibi oluşturur ve kümeye Secret olarak koyar; depoya girmez. Okuma anahtarsız sürer: anahtar yoksa sistem yine kurulur, yalnızca sürümler kendiliğinden ilerlemez. #91 ile `main` korunursa bu anahtar kurala istisna olarak eklenir.
+**Depoya erişim.** `FluxInstance` depoya HTTPS ve bir GitHub token'ıyla bağlanır (`sync.pullSecret`); aynı token hem okur hem otomasyonun commit'ini yazar. Token `gh` CLI'dan alınıp doğrudan kümedeki Secret'a aktarılır (22.4). Ekrana, dosyaya, komut geçmişine ya da depoya yazılmaz. #91 ile `main` korunursa bu commit'lere istisna tanınır.
 
 #### 22.3.3 PostgreSQL: tek küme, ayrı veritabanları
 
@@ -1326,6 +1326,8 @@ gitops/
 kind create cluster --name banking-gitops --config gitops/kind/cluster.yaml
 helm install flux-operator oci://ghcr.io/controlplaneio-fluxcd/charts/flux-operator \
   --version 0.65.0 -n flux-system --create-namespace --kube-context kind-banking-gitops
+kubectl --context kind-banking-gitops -n flux-system create secret generic github-token \
+  --from-literal=username=git --from-file=password=<(gh auth token | tr -d '\n')
 kubectl --context kind-banking-gitops apply -f gitops/flux/flux-instance.yaml
 flux --context kind-banking-gitops get kustomizations --watch
 kubectl --context kind-banking-gitops -n testing port-forward svc/transfer 8082
@@ -1338,7 +1340,7 @@ Bütün komutlar kümeyi açıkça yazar; geçerli context başka bir küme olab
 
 ### 22.5 Başarı kriterleri
 
-- **AC-85** Boş kümede yalnızca Flux Operator ve `FluxInstance` kurulur; başka elle adım olmadan 20 dakika içinde iki ortamın bütün `Kustomization`'ları hazır olur.
+- **AC-85** Boş kümede yalnızca Flux Operator, token Secret'ı ve `FluxInstance` kurulur; başka elle adım olmadan 20 dakika içinde iki ortamın bütün `Kustomization`'ları hazır olur.
 - **AC-86** `v*-rc.*` etiketinden sonra yeni sürüm elle adım olmadan yalnızca `testing`'e, kararlı etiketten sonra yalnızca `prod`'a çıkar; ikisi de `main`'de bir commit bırakır. Kümede elle değiştirilen kopya sayısı eski haline döner.
 - **AC-87** Üç PostgreSQL örneği ayrı düğümlerdedir. Bir servisin rolü başka servisin veritabanına bağlanamaz.
 - **AC-88** Kümede havale ve hisse emri `COMPLETED` olur, bildirimleri oluşur.
@@ -1346,7 +1348,7 @@ Bütün komutlar kümeyi açıkça yazar; geçerli context başka bir küme olab
 - **AC-90** Failover'dan sonra sonuçlanan her havalenin bildirimi vardır ve tektir.
 - **AC-91** Bir Kafka düğümü, bir `transfer` ve bir `account` pod'u silinirken gönderilen havaleler tamamlanır.
 - **AC-92** Çağrılar üç `account` pod'una da dağılır.
-- **AC-93** Depoda parola yoktur; hepsi kümede üretilir.
+- **AC-93** Depoda parola ya da token yoktur. Veritabanı parolaları kümede üretilir; GitHub token'ı kurulumda hiçbir çıktıda görünmez.
 - **AC-94** Şemaya uymayan manifest `ci` kontrolünü kırmızı yapar.
 - **AC-95** `docker compose up` ve var olan bütün testler değişmeden çalışır.
 - **AC-96** `testing`'deki havale `prod`'un veritabanında, Kafka'sında ve Temporal'ında görünmez. `testing`'in rolleri `prod` veritabanına bağlanamaz.
@@ -1362,7 +1364,8 @@ Bütün komutlar kümeyi açıkça yazar; geçerli context başka bir küme olab
 - **Bilinen hata daha sık görülür.** Sorgu ortasında kopan veritabanı bağlantısı `503` yerine `500`/`INTERNAL` dönüyor. Para için güvenlidir (`UNKNOWN` sayılır), ama müşteri failover anında `500` görür. Bu iş kapsamında düzeltilmesi önerilir.
 - **Bellek.** İki ortam için tahmin 19-22 GB; Docker Desktop'a en az 32 GB verilmelidir. Yetmezse `testing` tek kopyaya indirilir, o zaman failover denemeleri orada yapılamaz.
 - **Servisler aynı anda güncellenmez.** Altı imaj ayrı ayrı seçilir; kısa süre eski ve yeni servisler birlikte çalışır. gRPC sözleşmeleri ve olaylar geriye uyumlu kalmalıdır (19.3.1, 18.3.2); migration'lar da eski sürümü bozmamalıdır.
-- **Yazma anahtarı bütün depoya yazabilir.** GitHub deploy key'i klasöre göre sınırlayamaz. Kümeyi ele geçiren `main`'i değiştirebilir; küme bu yüzden dışarıya açılmaz.
+- **Token geniş yetkilidir.** `gh` CLI'ın token'ı yalnızca bu depoya değil, hesabın bütün depolarına yazabilir ve iş akışlarını değiştirebilir. Kümede Secret okuyabilen herkes onu alır; küme bu yüzden yerel kalır ve dışarıya açılmaz. Daha dar yol, yalnızca bu depoya `Contents: write` yetkili fine-grained token'dır; geçmek için Secret'ı değiştirmek yeter.
+- **Token geçersizleşirse** (`gh auth logout`, yetkinin kaldırılması) Flux yeni değişiklik alamaz; çalışan sistem durmaz. Secret yeniden oluşturulur.
 - **kind'da disk düğüme bağlıdır.** Düğüm tamamen silinirse üzerindeki PostgreSQL kopyası geri gelmez, yeniden oluşturulur.
 - **GHCR paketleri.** Biri özel kalırsa o servis `ImagePullBackOff`'ta bekler ve sonraki adımlar başlamaz. Açma işlemi geri alınamaz.
 
@@ -1370,7 +1373,7 @@ Bütün komutlar kümeyi açıkça yazar; geçerli context başka bir küme olab
 
 - **Her zaman:** Kararlı etiketten önce aynı commit'i `rc` olarak `testing`'de dene. Kümeyi depo üzerinden değiştir. Her komutta context'i yaz. Sürümleri sabitle.
 - **Önce sor:** PostgreSQL ya da Kafka kaynağını silmek veya yeniden oluşturmak, senkron kopyalamayı gevşetmek, kararlı etiket göndermek, `prod`'da pod silmek, kind dışında bir kümeye kurmak.
-- **Asla:** Depoya parola koyma. Yazma anahtarını depoya koyma ya da okuma için kullanma. `prod`'un kuralını `rc` alacak biçimde genişletme. Replikadan bakiye okuma. Bu kimlik doğrulamasız sistemi dışarıya açma.
+- **Asla:** Depoya parola koyma. GitHub token'ını yazdırma ya da kind dışında bir kümeye koyma. `prod`'un kuralını `rc` alacak biçimde genişletme. Replikadan bakiye okuma. Bu kimlik doğrulamasız sistemi dışarıya açma.
 
 Kapsam dışı: bulut kümesi, Ingress ve TLS, yedekleme ve geri yükleme, izleme ve alarm, otomatik ölçekleme, Debezium ve operatör sürümlerinin otomatik güncellenmesi, Kafka UI, Kafka kimlik doğrulaması, Compose'daki verinin taşınması.
 
@@ -1381,4 +1384,5 @@ Uygulanınca 16. bölümdeki "Kubernetes" kapsam dışı satırı, 9-11 ve 20.2-
 1. **İmajlar GHCR'dan gelir ve parola istemez.** İlk `v*` etiketinden sonra depo sahibi paketleri bir kez herkese açar: GHCR yeni paketi, depo herkese açık olsa da özel oluşturur (20.8). Açılana kadar küme imajları çekemez.
 2. **Kafka üç düğümdür.**
 3. **Manifestler bu depoda, `gitops/` altındadır.**
-4. **İki ortam vardır:** `rc` sürümler `testing`'e, kararlı sürümler `prod`'a kendiliğinden çıkar. Bunun için Flux'a depoya yazan bir anahtar verilir (önceki karar: Flux yazmaz, sürüm PR ile değişir).
+4. **İki ortam vardır:** `rc` sürümler `testing`'e, kararlı sürümler `prod`'a kendiliğinden çıkar. Seçilen sürümü Flux `main`'e yazar (önceki karar: sürüm PR ile değişir).
+5. **Flux depoya `gh` CLI'ın token'ıyla bağlanır** (22.3.2).
