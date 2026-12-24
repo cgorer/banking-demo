@@ -141,7 +141,8 @@ def main():
         command = ["kubeconform", "-strict", "-summary", "-kubernetes-version", KUBERNETES]
         command += ["-schema-location", "default", "-schema-location"]
         command += [folder + "/{{.ResourceKind}}_{{.Group}}_{{.ResourceAPIVersion}}.json"]
-        stdin = "\n---\n".join(json.dumps(document) for document in checked)
+        # YAML, JSON'un emoji için yazdığı ikili kaçışı okuyamaz; karakter olduğu gibi yazılır.
+        stdin = "\n---\n".join(json.dumps(d, ensure_ascii=False) for d in checked)
         result = subprocess.run(command, input=stdin, text=True)
     for error in errors:
         print(error)

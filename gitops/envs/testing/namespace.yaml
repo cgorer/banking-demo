@@ -2,6 +2,9 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: testing
+  labels:
+    # Bütün pod'ların trafiği mesh'ten geçer (SPEC 22.3.8).
+    istio.io/dataplane-mode: ambient
   annotations:
     # Namespace silinirse içindeki veritabanı da silinir; Flux bunu kendiliğinden yapmasın.
     kustomize.toolkit.fluxcd.io/prune: disabled

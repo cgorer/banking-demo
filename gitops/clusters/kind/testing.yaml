@@ -5,6 +5,8 @@ metadata:
   namespace: flux-system
 spec:
   dependsOn:
+    # Mesh'teki pod'un ağı ztunnel hazır olmadan kurulamaz.
+    - name: mesh
     - name: operators
   interval: 10m
   retryInterval: 1m

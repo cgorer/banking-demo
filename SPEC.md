@@ -1313,6 +1313,19 @@ Depo herkese açıktır, içine parola konmaz. Her rol bir `DatabaseRole` kayna�
 - **Dağılım:** Bir servisin, PostgreSQL'in ve Kafka'nın kopyaları ayrı düğümlere yerleşir.
 - **Erişim:** Dışarıya port açılmaz, kimlik doğrulama yoktur. `kubectl port-forward` kullanılır.
 
+#### 22.3.8 Service mesh
+
+Servislerin birbiriyle konuşması Kiali'de canlı bir harita olarak görülür ve aralarındaki trafik mTLS ile şifrelenir.
+
+- **Istio ambient modundadır:** Pod'lara sidecar eklenmez. Her düğümdeki `ztunnel` trafiği taşır, şifreler ve ölçer. Sidecar her pod'a bellek ekler, biten işlerin (`Job`, k6) kapanmasını da zorlaştırırdı.
+- **`testing`'in tamamı mesh'tedir:** Etiket namespace'tedir (`istio.io/dataplane-mode: ambient`). Servisler, PostgreSQL, Kafka, Temporal, Debezium ve Vault arasındaki trafik de şifrelenir ve haritada görünür. Operatörler ve `port-forward` mesh dışından bağlanır; Istio şifresiz bağlantıyı da kabul eder.
+- **Kafka'nın ağ kuralları:** Strimzi yalnızca Kafka'nın portlarını açar, mesh trafiği ise 15008'den gelir. Ayrı bir `NetworkPolicy` bu portu `testing`'in içinden gelenlere açar. Sonucu: ortamdaki her pod Kafka'nın iç portlarına da ulaşabilir; o portlar yine Strimzi'nin sertifikasını ister.
+- **Harita bağlantı düzeyindedir (L4):** Kimin kimle, ne kadar konuştuğu ve bağlantı hataları görünür. HTTP ve gRPC durum kodları için araya bir waypoint vekili gerekir; kurulmamıştır.
+- **Yük dağıtımı değişmez:** `transfer`, `account` pod'larına kendisi dağıtır (22.3.7).
+- **Prometheus ve Grafana** `kube-prometheus-stack` ile gelir. Veri bir gün tutulur ve kalıcı değildir. Istio'nun yedi hazır panosu Grafana'da `istio` klasöründedir; HTTP panelleri waypoint olmadığı için boş kalır.
+- **Kiali giriş istemez**, bu yüzden yalnızca okur ve dışarıya açılmaz: `kubectl -n istio-system port-forward svc/kiali 20001`.
+- **Bedeli:** `testing` artık Istio'ya bağlıdır. Mesh'teki pod'un ağı, düğümündeki `ztunnel` çalışmadan kurulamaz; bu yüzden Flux ortamı `mesh` adımından sonra kurar. Kiali, Prometheus ve Grafana ise beklenmez.
+
 ### 22.4 Teknoloji ve yapı
 
 Sürümler 2026-12-24'te kontrol edildi. CloudNativePG 1.31 ve Flux 2.10, Kubernetes 1.37'yi desteklediğini yazıyor; Strimzi 1.4 "1.32 ve üstü" diyor.
@@ -1324,6 +1337,8 @@ Sürümler 2026-12-24'te kontrol edildi. CloudNativePG 1.31 ve Flux 2.10, Kubern
 | CloudNativePG | 1.31.0 (chart 0.30.0); PostgreSQL 19.0 (Compose ve testler 18'dedir) |
 | Strimzi / Kafka | 1.4.0 / 4.4.0 |
 | Temporal | chart 1.10.0, sunucu 1.33.0 |
+| Istio / Kiali | 1.32.2 (ambient) / 2.36.1 |
+| Prometheus, Grafana | `kube-prometheus-stack` 96.9.5 |
 | Debezium | 3.8.0.Final |
 | Vault | Bank-Vaults operatörü 1.25.0; Vault 2.0.4 |
 | k6 | operatör 1.8.0 (chart 4.8.0); k6 2.4.0 |
@@ -1334,6 +1349,7 @@ gitops/
   flux/flux-instance.yaml    elle uygulanan tek kaynak
   clusters/kind/             Flux'un izlediği klasör: Kustomization'lar ve sıraları
   operators/                 iki ortamın ortak operatörleri
+  mesh/  monitoring/         Istio; Prometheus, Grafana ve Kiali
   base/                      data/  temporal/  vault/  apps/  images/  cdc/
   envs/testing/  envs/prod/  namespace; apps/ imaj sürümleri; images/ ImagePolicy, ImageUpdateAutomation
   debezium-plugin/Dockerfile
@@ -1400,7 +1416,7 @@ Bütün komutlar kümeyi açıkça yazar; geçerli context başka bir küme olab
 - **Önce sor:** PostgreSQL ya da Kafka kaynağını silmek veya yeniden oluşturmak, senkron kopyalamayı gevşetmek, kararlı etiket göndermek, `prod`'da pod silmek, kind dışında bir kümeye kurmak.
 - **Asla:** Depoya parola koyma. GitHub token'ını yazdırma ya da kind dışında bir kümeye koyma. `prod`'un kuralını `rc` alacak biçimde genişletme. Replikadan bakiye okuma. Bu kimlik doğrulamasız sistemi dışarıya açma.
 
-Kapsam dışı: bulut kümesi, Ingress ve TLS, yedekleme ve geri yükleme, izleme ve alarm, otomatik ölçekleme, Debezium ve operatör sürümlerinin otomatik güncellenmesi, Kafka UI, Kafka kimlik doğrulaması, Compose'daki verinin taşınması.
+Kapsam dışı: bulut kümesi, Ingress ve TLS, yedekleme ve geri yükleme, alarm, dağıtık izleme (tracing), otomatik ölçekleme, Debezium ve operatör sürümlerinin otomatik güncellenmesi, Kafka UI, Kafka kimlik doğrulaması, Compose'daki verinin taşınması.
 
 Uygulanınca 16. bölümdeki "Kubernetes" kapsam dışı satırı, 9-11 ve 20.2-20.3 güncellenir.
 
