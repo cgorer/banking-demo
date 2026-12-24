@@ -57,6 +57,14 @@ abstract class WorkflowScenario {
     return UUID.fromString(response.json("/transferId"));
   }
 
+  /** 3 adet, 123,45 TL'den: toplam 370,35 TL. */
+  UUID startStockOrder() {
+    var response =
+        transfers.createStockOrder(UUID.randomUUID().toString(), SENDER, "THYAO", 3, AMOUNT);
+    assertThat(response.status()).isEqualTo(202);
+    return UUID.fromString(response.json("/orderId"));
+  }
+
   void awaitWorkflow(UUID transferId, WorkflowExecutionStatus status) {
     awaitWorkflow("transfer-" + transferId, status);
   }

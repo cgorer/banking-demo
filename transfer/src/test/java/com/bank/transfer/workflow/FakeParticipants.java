@@ -25,6 +25,7 @@ import com.bank.fraud.v1.FraudServiceGrpc;
 import com.bank.stock.v1.GetOrderRequest;
 import com.bank.stock.v1.GetOrderResponse;
 import com.bank.stock.v1.OrderExecuted;
+import com.bank.stock.v1.OrderRejection;
 import com.bank.stock.v1.OrderServiceGrpc;
 import com.bank.stock.v1.PlaceOrderRequest;
 import com.bank.stock.v1.PlaceOrderResponse;
@@ -69,6 +70,10 @@ final class FakeParticipants {
               .build());
   static final GrpcAnswer<?> PAYMENT_NOT_FOUND =
       replies(GetPaymentResponse.newBuilder().setNotFound(NotFound.getDefaultInstance()).build());
+
+  static final GrpcAnswer<?> STORED_EXECUTION =
+      replies(
+          GetOrderResponse.newBuilder().setExecuted(OrderExecuted.getDefaultInstance()).build());
 
   private final FakeGrpcServer fraud = new FakeGrpcServer(new FakeFraud());
   private final FakeGrpcServer account = new FakeGrpcServer(new FakeHolds());
@@ -173,9 +178,18 @@ final class FakeParticipants {
     return replies(SendPaymentResponse.newBuilder().setRejection(rejection).build());
   }
 
+  static GrpcAnswer<?> rejects(OrderRejection rejection) {
+    return replies(PlaceOrderResponse.newBuilder().setRejection(rejection).build());
+  }
+
   /** Karşı bankanın önceki gönderim için sakladığı ret. */
   static GrpcAnswer<?> storedRejection(PaymentRejection rejection) {
     return replies(GetPaymentResponse.newBuilder().setRejection(rejection).build());
+  }
+
+  /** Hisse servisinin önceki gönderim için sakladığı ret. */
+  static GrpcAnswer<?> storedRejection(OrderRejection rejection) {
+    return replies(GetOrderResponse.newBuilder().setRejection(rejection).build());
   }
 
   static GrpcAnswer<?> fails(Status.Code code, String reason) {
