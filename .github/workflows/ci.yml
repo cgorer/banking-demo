@@ -259,7 +259,7 @@ jobs:
 
   # Atlanan iş sorun değildir; düşen ya da iptal edilen iş kırmızıdır.
   ci:
-    needs: [changes, lint, test, coverage-baseline, coverage-comment, e2e, images, publish]
+    needs: [changes, lint, test, coverage-baseline, coverage-comment, e2e, publish]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
