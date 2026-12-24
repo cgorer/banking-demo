@@ -1183,3 +1183,206 @@ AC-81, AC-82 ve AC-84 kodu geçici olarak bozup elle denenir, sonucu PR'a yazıl
 - **Her zaman:** Müşteriye açık bir uç değişince önce consumer sözleşmesine bak.
 - **Önce sor:** Var olan bir consumer sözleşmesini değiştirmek ya da silmek; yeni tüketici eklemek.
 - **Asla:** `transfer`'in testi geçsin diye sözleşmeyi değiştirme. Uygulamanın kullanmadığı alanı sözleşmeye yazma.
+
+## 22. Değişiklik: Kubernetes ve GitOps
+
+Durum: **onay bekliyor** (2026-12-24), uygulanmadı.
+
+Bu bölüm iş kurallarını değiştirmez; sistemin nerede ve nasıl çalıştığını ekler. Docker Compose yerel geliştirme için olduğu gibi kalır.
+
+### 22.1 Amaç
+
+Bütün sistem yerel bir kind kümesinde, bu depodaki manifestlerden, iki ayrı ortam olarak çalışır: `testing` ve `prod`. Kümeye elle `kubectl apply` yapılmaz: Flux depoyu izler ve kümeyi `main`'deki hale getirir.
+
+Kazanç: PostgreSQL ve Kafka'nın bir kopyası ölünce sistemin çalışmaya devam ettiği ve K1-K5'in bozulmadığı gösterilebilir. Compose'da ikisi de tek kopyadır.
+
+### 22.2 Genel görünüm
+
+```mermaid
+flowchart LR
+    G[("GitHub: main<br/>gitops/")] -->|izler| F["Flux<br/>(Flux Operator + FluxInstance)"]
+    F --> O["operators (ortak)<br/>CloudNativePG, Strimzi"]
+    O --> D
+    subgraph E["testing ve prod: her birinde ayrı ayrı"]
+        D["data<br/>PostgreSQL ×3, Kafka ×3"] --> T["temporal"]
+        T --> A["apps<br/>altı servis"]
+        A --> C["cdc<br/>Kafka Connect + Debezium"]
+    end
+```
+
+Her kutu bir Flux `Kustomization`'ıdır ve soldaki hazır olmadan başlamaz. `cdc` en sondadır, çünkü okuyacağı tabloyu ve publication'ı `transfer`'in migration'ı oluşturur.
+
+| Parça | Kurulum | Kopya (ortam başına) |
+|---|---|---|
+| Flux | Flux Operator (Helm), sonra tek bir `FluxInstance` | kümede 1 |
+| PostgreSQL | CloudNativePG `Cluster` | 1 primary, 2 replika |
+| Kafka | Strimzi `Kafka` + `KafkaNodePool`, KRaft | 3; her biri hem broker hem controller |
+| Temporal | Resmi Helm chart'ı ve arayüzü | her bileşenden 1 |
+| Debezium | Strimzi `KafkaConnect` + `KafkaConnector` | 1 |
+| `transfer`, `account` | Deployment | 3 |
+| `fraud`, `fast-gateway`, `stock`, `notification` | Deployment | 1 |
+
+**İki ortam, iki namespace:** `testing` ve `prod`. Her birinin kendi PostgreSQL'i, Kafka'sı, Temporal'ı, parolaları ve servisleri vardır; veri ve olay paylaşmazlar. Boyutları aynıdır, böylece `testing`'de denenen failover `prod` için de geçerlidir. Tek fark imaj sürümü ve onu seçen kuraldır (22.3.2).
+
+Flux ve operatörler kendi namespace'lerindedir ve ortaktır; operatör sürümü iki ortamda ayrı ayrı denenemez. Bir ortamın hazır olmaması diğerini bekletmez.
+
+### 22.3 Davranış
+
+#### 22.3.1 GitOps
+
+- `FluxInstance`, Flux'u kurar ve bu deponun `main` dalındaki `gitops/clusters/kind` klasörünü izler. Erişim 22.3.2'dedir.
+- Elle yapılan değişiklik geri alınır. Depodan silinen kaynak kümeden de silinir; PostgreSQL ve Kafka bunun dışındadır (`prune: disabled`), çünkü silinmeleri veri kaybıdır.
+- **Hazır olma:** CNPG `Cluster`'ı ilk anda durum bildirmez ve Flux onu hazır sayabilir. Operatör kaynakları için `healthCheckExprs` ile `Ready` koşulu beklenir.
+
+#### 22.3.2 Sürüm çıkarma
+
+| Git etiketi | Gittiği ortam | `ImagePolicy` |
+|---|---|---|
+| `v1.1.0-rc.1` (sürüm adayı) | yalnızca `testing` | yalnızca `vX.Y.Z-rc.N` biçimi, en büyüğü |
+| `v1.1.0` (kararlı) | yalnızca `prod` | `>=1.0.0`; semver aralığı ön sürümleri almaz |
+
+```mermaid
+flowchart LR
+    RC["v1.1.0-rc.1"] --> CI1["CI: bütün testler"] --> G1["GHCR"] --> P1["testing ImagePolicy"] --> K1["Flux main'e yazar"] --> T["testing"]
+    ST["v1.1.0"] --> CI2["CI: bütün testler"] --> G2["GHCR"] --> P2["prod ImagePolicy"] --> K2["Flux main'e yazar"] --> P["prod"]
+```
+
+- Her namespace'te servis başına bir `ImagePolicy` ve ortam başına bir `ImageUpdateAutomation` bulunur. Otomasyon yalnızca kendi ortamının klasörünü değiştirir (`gitops/envs/testing` ya da `gitops/envs/prod`).
+- Seçilen sürüm `main`'e commit olarak yazılır, küme oradan güncellenir. Hangi ortamda hangi sürümün ne zaman çalıştığı Git geçmişinden okunur.
+- **Kararlı etiketi göndermek `prod`'a yayma onayıdır**; ondan sonra insan adımı yoktur. Kararlı etiket, `testing`'de denenmiş son `rc` ile aynı commit'e konur. İmaj yeniden derlenir, kod aynıdır.
+- `testing` kararlı etiketi almaz, son `rc`'de kalır.
+- **`latest`** yalnızca kararlı sürümde taşınır. Bugünkü iş akışı `v1.1.0-rc.1`'i de en büyük sürüm sayıp `latest`'i ona taşırdı; düzeltilir. Manifestlerde `latest` kullanılmaz.
+- **Geri dönüş:** Yalnızca commit'i geri almak yetmez, otomasyon aynı sürümü yeniden yazar. Önce o ortamın `ImageUpdateAutomation`'ı durdurulur (`suspend: true`, Git'ten), sonra sürüm geri alınır. Kalıcı çözüm yeni bir yama sürümüdür.
+
+**Depoya erişim.** `FluxInstance` depoya HTTPS ve bir GitHub token'ıyla bağlanır (`sync.pullSecret`); aynı token hem okur hem otomasyonun commit'ini yazar. Token `gh` CLI'dan alınıp doğrudan kümedeki Secret'a aktarılır (22.4). Ekrana, dosyaya, komut geçmişine ya da depoya yazılmaz. #91 ile `main` korunursa bu commit'lere istisna tanınır.
+
+#### 22.3.3 PostgreSQL: tek küme, ayrı veritabanları
+
+Compose'daki altı PostgreSQL yerine her ortamda tek küme vardır. **Servisler veritabanı paylaşmaz** (15. bölüm geçerlidir): her servisin kendi veritabanı ve kendi rolü olur, rol başka veritabanına bağlanamaz.
+
+| Veritabanı | Sahibi |
+|---|---|
+| `transfer`, `account`, `fraud`, `fastgateway`, `stock`, `notification` | aynı adlı rol |
+| `temporal`, `temporal_visibility` | `temporal` |
+
+Debezium ayrı bir `debezium` rolüyle bağlanır: `REPLICATION` yetkisi ve yalnızca `outbox` üzerinde `SELECT`.
+
+- **Kopyalama senkrondur** (`synchronous: any 1`, `dataDurability: required`): commit, en az bir replika yazmadan tamamlanmaz. CNPG'nin varsayılanı asenkrondur; o durumda primary ölünce onaylanmış son işlemler kaybolabilir. Kaybolan bir bloke ya da capture K1'i bozardı.
+- **Bedeli:** İki replika birden kapalıysa yazma durur. Çağrılar zaman aşımına uğrar, sonuç `UNKNOWN` sayılır ve düzelince sürer (4.3). Para güvendedir, sistem durur.
+- **Servisler yalnızca primary'ye bağlanır** (`-rw` adresi). Replikadan bakiye okunmaz; geriden gelebilir.
+- **Failover sırasında** bağlantılar kopar ve bütün servisler aynı anda birkaç saniye hata verir. Temporal denemeleri sürdürür. Yarım açık kalan bağlantı thread'i tutmasın diye JDBC adresine `socketTimeout` verilir.
+- **Bağlantı sayısı:** Servislerin havuzları 100 bağlantı tutar (on pod, onar bağlantı); Temporal ve sürüm geçişindeki fazladan pod'larla PostgreSQL'in varsayılan 100 sınırı aşılır. `max_connections=300` verilir, Temporal'ın havuzu sınırlanır.
+
+#### 22.3.4 Parolalar
+
+Depo herkese açıktır, içine parola konmaz. Her rol bir `DatabaseRole` kaynağıdır ve parolasını CloudNativePG kümede üretir (`password.mode: generate`), Secret'a yazar. Servisler, Temporal ve Debezium oradan okur. Otomatik yenileme açılmaz: servisler parolayı yalnızca açılışta okur.
+
+#### 22.3.5 Kafka ve Debezium
+
+- Üç düğüm, `replication.factor=3`, `min.insync.replicas=2`: bir düğüm ölünce olaylar akmaya devam eder.
+- `transfer.events`, `stock-order.events` ve DLT topic'leri `KafkaTopic` olarak yazılır (olay topic'leri 3 partition).
+- Debezium eklentisi, bizim yayınladığımız küçük bir imajdan Kubernetes image volume ile bağlanır. Strimzi'nin kümede imaj derlemesi için registry'ye yazma parolası gerekirdi.
+- **Slot failover'ı:** Okuma konumu PostgreSQL'deki replication slot'tadır. Yeni primary'de bulunması için `synchronizeLogicalDecoding`, `sync_replication_slots`, `hot_standby_feedback` ve Debezium'da `slot.failover=true` gerekir. Yoksa failover'dan sonra olaylar kaybolabilir.
+- **Bedeli:** Slot güvenliği için bir replika kapalıyken bildirimler bekler (CNPG'nin bilinçli tercihi). Havaleler etkilenmez.
+
+#### 22.3.6 Temporal
+
+- Compose'daki geliştirme sunucusunun yerini Helm chart'ı alır; durumu PostgreSQL'dedir. Şemayı chart'ın işi kurar, veritabanlarını CNPG açar.
+- `numHistoryShards=64`. Kurulumdan sonra değiştirilemez; varsayılan 512 bu boyutta gereksiz yük getirir.
+
+#### 22.3.7 Servisler
+
+- **gRPC katılımcıları headless Service'tir.** Normal Service tek IP verir; `transfer` tek bağlantı açar ve bütün çağrılar tek `account` pod'una giderdi. Headless adres bütün pod'ları döner, `round_robin` dağıtır (19.3.4).
+- **Sağlık:** `readiness` ve `liveness` Actuator'ın kendi gruplarıdır, veritabanına bakmaz. Baksaydı kısa bir veritabanı kesintisi bütün pod'ları yeniden başlatırdı; servis o sırada `503` / `TEMPORARILY_UNAVAILABLE` dönmeyi zaten bilir.
+- **Kapanma:** Pod'a süren activity'leri bitirmesi için en az 45 sn verilir; `transfer` 30 sn bekler.
+- **Dağılım:** Bir servisin, PostgreSQL'in ve Kafka'nın kopyaları ayrı düğümlere yerleşir.
+- **Erişim:** Dışarıya port açılmaz, kimlik doğrulama yoktur. `kubectl port-forward` kullanılır.
+
+### 22.4 Teknoloji ve yapı
+
+Sürümler 2026-12-24'te kontrol edildi. CloudNativePG 1.31 ve Flux 2.10, Kubernetes 1.37'yi desteklediğini yazıyor; Strimzi 1.4 "1.32 ve üstü" diyor.
+
+| Parça | Sürüm |
+|---|---|
+| kind / Kubernetes | 0.33.0 / 1.37 |
+| Flux Operator / Flux | 0.65.0 / 2.10.x |
+| CloudNativePG | 1.31.0 (chart 0.30.0); PostgreSQL 18 |
+| Strimzi / Kafka | 1.4.0 / 4.4.0 |
+| Temporal | chart 1.10.0, sunucu 1.33.0 |
+| Debezium | 3.8.0.Final |
+
+```text
+gitops/
+  kind/cluster.yaml          1 control-plane, 3 worker
+  flux/flux-instance.yaml    elle uygulanan tek kaynak
+  clusters/kind/             Flux'un izlediği klasör: Kustomization'lar ve sıraları
+  operators/                 iki ortamın ortak operatörleri
+  base/                      data/  temporal/  apps/  cdc/
+  envs/testing/  envs/prod/  namespace, imaj sürümleri, ImagePolicy, ImageUpdateAutomation
+  debezium-plugin/Dockerfile
+```
+
+```bash
+kind create cluster --name banking-gitops --config gitops/kind/cluster.yaml
+helm install flux-operator oci://ghcr.io/controlplaneio-fluxcd/charts/flux-operator \
+  --version 0.65.0 -n flux-system --create-namespace --kube-context kind-banking-gitops
+kubectl --context kind-banking-gitops -n flux-system create secret generic github-token \
+  --from-literal=username=git --from-file=password=<(gh auth token | tr -d '\n')
+kubectl --context kind-banking-gitops apply -f gitops/flux/flux-instance.yaml
+flux --context kind-banking-gitops get kustomizations --watch
+kubectl --context kind-banking-gitops -n testing port-forward svc/transfer 8082
+git tag v1.1.0-rc.1 && git push origin v1.1.0-rc.1     # testing'e çıkar
+```
+
+Bütün komutlar kümeyi açıkça yazar; geçerli context başka bir küme olabilir.
+
+**CI:** `gitops/` değişince servis testi ve imaj çalışmaz. Lint işi manifestleri derler ve şemalarına göre denetler. `images` işine Debezium eklentisi eklenir. kind kümesi CI'da açılmaz.
+
+### 22.5 Başarı kriterleri
+
+- **AC-85** Boş kümede yalnızca Flux Operator, token Secret'ı ve `FluxInstance` kurulur; başka elle adım olmadan 20 dakika içinde iki ortamın bütün `Kustomization`'ları hazır olur.
+- **AC-86** `v*-rc.*` etiketinden sonra yeni sürüm elle adım olmadan yalnızca `testing`'e, kararlı etiketten sonra yalnızca `prod`'a çıkar; ikisi de `main`'de bir commit bırakır. Kümede elle değiştirilen kopya sayısı eski haline döner.
+- **AC-87** Üç PostgreSQL örneği ayrı düğümlerdedir. Bir servisin rolü başka servisin veritabanına bağlanamaz.
+- **AC-88** Kümede havale ve hisse emri `COMPLETED` olur, bildirimleri oluşur.
+- **AC-89** Karışık 100 havale sürerken primary silinir: hepsi sonuçlanır, karşı bankadaki ödemeler ile capture'lar birebir eşleşir (AC-37'deki denetim), `HELD` bloke kalmaz.
+- **AC-90** Failover'dan sonra sonuçlanan her havalenin bildirimi vardır ve tektir.
+- **AC-91** Bir Kafka düğümü, bir `transfer` ve bir `account` pod'u silinirken gönderilen havaleler tamamlanır.
+- **AC-92** Çağrılar üç `account` pod'una da dağılır.
+- **AC-93** Depoda parola ya da token yoktur. Veritabanı parolaları kümede üretilir; GitHub token'ı kurulumda hiçbir çıktıda görünmez.
+- **AC-94** Şemaya uymayan manifest `ci` kontrolünü kırmızı yapar.
+- **AC-95** `docker compose up` ve var olan bütün testler değişmeden çalışır.
+- **AC-96** `testing`'deki havale `prod`'un veritabanında, Kafka'sında ve Temporal'ında görünmez. `testing`'in rolleri `prod` veritabanına bağlanamaz.
+- **AC-97** `rc` etiketi `latest`'i taşımaz.
+- **AC-98** Bir test düşerse imaj gönderilmez, iki ortam da eski sürümde kalır.
+
+**Test düzeyi:** AC-94 CI'dadır. Diğerleri yerel kümede elle doğrulanır; AC-88..AC-92 için `gitops/` altında tekrar çalıştırılabilir bir betik bulunur; pod silen adımlar yalnızca `testing`'de çalışır.
+
+### 22.6 Riskler
+
+- **Denenmemiş birleşimler.** Slot failover'ı (CNPG + Debezium), image volume ile Debezium eklentisi ve chart'ın CNPG'de şema kurması belgelerde yazıyor ama birlikte denenmedi. Planda ilk görevler bunlardır.
+- **Tek küme, ortak kesinti.** Failover bütün servisleri ve Temporal'ı aynı anda etkiler. Ayrı kümeler bunu önlerdi, bellek yetmezdi.
+- **Bilinen hata daha sık görülür.** Sorgu ortasında kopan veritabanı bağlantısı `503` yerine `500`/`INTERNAL` dönüyor. Para için güvenlidir (`UNKNOWN` sayılır), ama müşteri failover anında `500` görür. Bu iş kapsamında düzeltilmesi önerilir.
+- **Bellek.** İki ortam için tahmin 19-22 GB; Docker Desktop'a en az 32 GB verilmelidir. Yetmezse `testing` tek kopyaya indirilir, o zaman failover denemeleri orada yapılamaz.
+- **Servisler aynı anda güncellenmez.** Altı imaj ayrı ayrı seçilir; kısa süre eski ve yeni servisler birlikte çalışır. gRPC sözleşmeleri ve olaylar geriye uyumlu kalmalıdır (19.3.1, 18.3.2); migration'lar da eski sürümü bozmamalıdır.
+- **Token geniş yetkilidir.** `gh` CLI'ın token'ı yalnızca bu depoya değil, hesabın bütün depolarına yazabilir ve iş akışlarını değiştirebilir. Kümede Secret okuyabilen herkes onu alır; küme bu yüzden yerel kalır ve dışarıya açılmaz. Daha dar yol, yalnızca bu depoya `Contents: write` yetkili fine-grained token'dır; geçmek için Secret'ı değiştirmek yeter.
+- **Token geçersizleşirse** (`gh auth logout`, yetkinin kaldırılması) Flux yeni değişiklik alamaz; çalışan sistem durmaz. Secret yeniden oluşturulur.
+- **kind'da disk düğüme bağlıdır.** Düğüm tamamen silinirse üzerindeki PostgreSQL kopyası geri gelmez, yeniden oluşturulur.
+- **GHCR paketleri.** Biri özel kalırsa o servis `ImagePullBackOff`'ta bekler ve sonraki adımlar başlamaz. Açma işlemi geri alınamaz.
+
+### 22.7 Sınırlar
+
+- **Her zaman:** Kararlı etiketten önce aynı commit'i `rc` olarak `testing`'de dene. Kümeyi depo üzerinden değiştir. Her komutta context'i yaz. Sürümleri sabitle.
+- **Önce sor:** PostgreSQL ya da Kafka kaynağını silmek veya yeniden oluşturmak, senkron kopyalamayı gevşetmek, kararlı etiket göndermek, `prod`'da pod silmek, kind dışında bir kümeye kurmak.
+- **Asla:** Depoya parola koyma. GitHub token'ını yazdırma ya da kind dışında bir kümeye koyma. `prod`'un kuralını `rc` alacak biçimde genişletme. Replikadan bakiye okuma. Bu kimlik doğrulamasız sistemi dışarıya açma.
+
+Kapsam dışı: bulut kümesi, Ingress ve TLS, yedekleme ve geri yükleme, izleme ve alarm, otomatik ölçekleme, Debezium ve operatör sürümlerinin otomatik güncellenmesi, Kafka UI, Kafka kimlik doğrulaması, Compose'daki verinin taşınması.
+
+Uygulanınca 16. bölümdeki "Kubernetes" kapsam dışı satırı, 9-11 ve 20.2-20.3 güncellenir.
+
+### 22.8 Karara bağlanan sorular
+
+1. **İmajlar GHCR'dan gelir ve parola istemez.** İlk `v*` etiketinden sonra depo sahibi paketleri bir kez herkese açar: GHCR yeni paketi, depo herkese açık olsa da özel oluşturur (20.8). Açılana kadar küme imajları çekemez.
+2. **Kafka üç düğümdür.**
+3. **Manifestler bu depoda, `gitops/` altındadır.**
+4. **İki ortam vardır:** `rc` sürümler `testing`'e, kararlı sürümler `prod`'a kendiliğinden çıkar. Seçilen sürümü Flux `main`'e yazar (önceki karar: sürüm PR ile değişir).
+5. **Flux depoya `gh` CLI'ın token'ıyla bağlanır** (22.3.2).
