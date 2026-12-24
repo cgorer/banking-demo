@@ -1318,12 +1318,13 @@ Depo herkese açıktır, içine parola konmaz. Her rol bir `DatabaseRole` kayna�
 Servislerin birbiriyle konuşması Kiali'de canlı bir harita olarak görülür ve aralarındaki trafik mTLS ile şifrelenir.
 
 - **Istio ambient modundadır:** Pod'lara sidecar eklenmez. Her düğümdeki `ztunnel` trafiği taşır, şifreler ve ölçer. Sidecar her pod'a bellek ekler, biten işlerin (`Job`, k6) kapanmasını da zorlaştırırdı.
-- **Yalnızca altı servis mesh'tedir** (`istio.io/dataplane-mode: ambient`). PostgreSQL, Kafka ve Temporal dışarıdadır: failover denemeleri o ağ yoluyla yapıldı. Servislerden onlara giden trafik haritada yine görünür, ama şifrelenmez.
+- **`testing`'in tamamı mesh'tedir:** Etiket namespace'tedir (`istio.io/dataplane-mode: ambient`). Servisler, PostgreSQL, Kafka, Temporal, Debezium ve Vault arasındaki trafik de şifrelenir ve haritada görünür. Operatörler ve `port-forward` mesh dışından bağlanır; Istio şifresiz bağlantıyı da kabul eder.
+- **Kafka'nın ağ kuralları:** Strimzi yalnızca Kafka'nın portlarını açar, mesh trafiği ise 15008'den gelir. Ayrı bir `NetworkPolicy` bu portu `testing`'in içinden gelenlere açar. Sonucu: ortamdaki her pod Kafka'nın iç portlarına da ulaşabilir; o portlar yine Strimzi'nin sertifikasını ister.
 - **Harita bağlantı düzeyindedir (L4):** Kimin kimle, ne kadar konuştuğu ve bağlantı hataları görünür. HTTP ve gRPC durum kodları için araya bir waypoint vekili gerekir; kurulmamıştır.
 - **Yük dağıtımı değişmez:** `transfer`, `account` pod'larına kendisi dağıtır (22.3.7).
 - **Prometheus ve Grafana** `kube-prometheus-stack` ile gelir. Veri bir gün tutulur ve kalıcı değildir.
 - **Kiali giriş istemez**, bu yüzden yalnızca okur ve dışarıya açılmaz: `kubectl -n istio-system port-forward svc/kiali 20001`.
-- **Bedeli:** Servisler artık Istio'ya bağlıdır. Mesh'teki pod'un ağı, düğümündeki `ztunnel` çalışmadan kurulamaz; bu yüzden Flux servisleri `mesh` adımından sonra kurar. Kiali, Prometheus ve Grafana ise beklenmez.
+- **Bedeli:** `testing` artık Istio'ya bağlıdır. Mesh'teki pod'un ağı, düğümündeki `ztunnel` çalışmadan kurulamaz; bu yüzden Flux ortamı `mesh` adımından sonra kurar. Kiali, Prometheus ve Grafana ise beklenmez.
 
 ### 22.4 Teknoloji ve yapı
 

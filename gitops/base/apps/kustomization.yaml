@@ -18,10 +18,6 @@ patches:
         name: all
       spec:
         template:
-          metadata:
-            labels:
-              # Trafiği mesh'ten geçer (SPEC 22.3.8).
-              istio.io/dataplane-mode: ambient
           spec:
             # Kubernetes'in <SERVİS>_PORT değişkenleri Spring'in ayarlarına karışmasın.
             enableServiceLinks: false

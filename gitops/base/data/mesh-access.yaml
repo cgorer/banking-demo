@@ -1,0 +1,19 @@
+# Mesh trafiği hedefe 15008'den girer. Strimzi'nin kendi kuralları yalnızca Kafka'nın portlarını
+# açtığı için bu olmadan Kafka düğümleri birbirine bile bağlanamaz (SPEC 22.3.8).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: strimzi-mesh-access
+spec:
+  podSelector:
+    matchExpressions:
+      - key: strimzi.io/kind
+        operator: Exists
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - port: 15008
+          protocol: TCP

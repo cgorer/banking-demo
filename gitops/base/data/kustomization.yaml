@@ -8,4 +8,5 @@ resources:
   - roles.yaml
   - databases.yaml
   - kafka.yaml
+  - mesh-access.yaml
   - topics.yaml
