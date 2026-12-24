@@ -141,8 +141,10 @@ class FastGatewayClientIT {
   void ac64_closedBankIsNotAnUncertainPayment() {
     SERVER.stop();
     try {
-      assertThat(fast.send(id, ORDER)).isInstanceOf(NotProcessed.class);
+      // Önce sorgu: istemci bağlantının koptuğunu onunla öğrenir. Hemen ödeme gitseydi kopan
+      // bağlantıya yazılıp belirsiz sayılabilirdi.
       assertThat(fast.query(id)).isInstanceOf(DecisionLookup.NoAnswer.class);
+      assertThat(fast.send(id, ORDER)).isInstanceOf(NotProcessed.class);
     } finally {
       SERVER.start();
     }
