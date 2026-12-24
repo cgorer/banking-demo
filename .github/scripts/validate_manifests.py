@@ -13,7 +13,7 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-# README'deki kurulum komutu ve FluxInstance'ın sürüm aralığı ile aynı olmalıdır.
+# SPEC 22.4'teki kurulum komutu ve FluxInstance'ın sürüm aralığı ile aynı olmalıdır.
 KUBERNETES = "1.37.0"
 FLUX = "2.10.2"
 FLUX_OPERATOR = ("oci://ghcr.io/controlplaneio-fluxcd/charts/flux-operator", "0.65.0")

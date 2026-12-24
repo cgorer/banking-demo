@@ -72,19 +72,19 @@ flowchart LR
     140 --> 141
 ```
 
-#1-#20, #32, #33, #43-#53, #58-#64 ve #69-#77 tamamlandı.
+#1-#20, #32, #33, #43-#53, #58-#64, #69-#77 ve #131 tamamlandı.
 
-**Sıradaki görev: #125.** Aşama 10, sırasıyla #127'e kadar. Aşama 1-8 bitti; #91 depo ayarıdır, onay ister ve bu sırayı bekletmez.
+**Sıradaki görev: #132.** Aşama 11 (Kubernetes) öne alındı (2026-12-24); #126 ve #127 bekletiliyor, #125'in PR'ı açık. Aşama 1-8 bitti; #91 depo ayarıdır, onay ister ve bu sırayı bekletmez.
 
 **Paralel yapılabilir:** #11 bitince #12 ile #32; #16 bitince #17, #18 ve #33. #13-#16 aynı workflow kodunu değiştirdiği için sıralıdır. Aşama 8'de #69 bitince #70 ile #71, #71 bitince #73 ile #75 paraleldir; `transfer` geçişleri (#72, #74, #76) sıralıdır. Aşama 7 sıralıdır; her görev bir öncekinin kanıtına dayanır. #44 bitince #45 ve #48, #61 de bitince #47 paraleldir.
 
 **Aşama 9 (CI) öne alındı (2026-12-23):** #87-#90 tamamlandı; yukarıdaki sıra devam eder. #91 depo ayarıdır ve en az üç gerçek PR bekler, başka görevi durdurmaz.
 
-**Aşama 11 (Kubernetes) #127'den sonra gelir.** Aşama 10'a bağlı değildir, istenirse öne alınabilir. #135 hiçbir şeyi beklemez; #132 bitince #133 ile #134 paraleldir.
+**Aşama 11 (Kubernetes) Aşama 10'a bağlı değildir.** #135 hiçbir şeyi beklemez; #132 bitince #133 ile #134 paraleldir.
 
 ## Görevler
 
-Liste yapılış sırasındadır: önce Aşama 10, sonra Aşama 11, sonra Aşama 9, sonra Aşama 8, sonra Aşama 7'nin kalanı, sonra diğer açık görevler.
+Liste yapılış sırasındadır: önce Aşama 11, sonra Aşama 10, sonra Aşama 9, sonra Aşama 8, sonra Aşama 7'nin kalanı, sonra diğer açık görevler.
 
 ### [Aşama 10: Müşteri uygulamasıyla contract test](https://github.com/huseyinbabal/banking-demo/milestone/10)
 
@@ -258,7 +258,7 @@ Geçici bir projede Java 25 ve Spring Boot 4.1.2 ile denendi (2026-12-22):
 
 Denenmemiş tasarım kararları:
 
-- GitOps görevleri birleşmeden denenir: `FluxInstance`'ın izlediği dal geçici olarak PR dalına çevrilir, birleşmeden önce `main`'e döner. Depo sahibinin kümesi yerine ayrı adlı bir kind kümesi kullanılır.
+- GitOps görevleri birleşmeden denenir: `FluxInstance`'ın izlediği dal geçici olarak PR dalına çevrilir, birleştikten sonra `main`'e döner. Denemeler depo sahibinin yerel `banking-gitops` kümesinde yapılır.
 - Kararlar workflow kodundadır ve `TestWorkflowEnvironment` ile sınanır. Ayrı bir `SagaDecider` ve `saga` tablosu yoktur.
 - FAST gönderimi her zaman tek denemelik activity'dir. Belirsiz sonuç ayrı bir activity'ye geçer ve geri dönmez (T 3.4).
 - Hata yolları gelene kadar (#13-#16) başarılı olmayan her adım havaleyi incelemeye alır; release yapılmaz.
