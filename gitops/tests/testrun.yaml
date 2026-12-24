@@ -1,0 +1,29 @@
+# Flux bunu uygulamaz: her koşuda resilience.py yeniden oluşturur ve RUN ile süreyi yazar.
+apiVersion: k6.io/v1alpha1
+kind: TestRun
+metadata:
+  name: transfer-load
+spec:
+  parallelism: 1
+  script:
+    configMap:
+      name: transfer-load
+      file: load.js
+  starter:
+    image: ghcr.io/grafana/k6-operator:starter-v1.8.0
+  initializer:
+    image: grafana/k6:2.4.0
+    env: &env
+      - name: RUN
+        value: local
+      - name: DURATION_SECONDS
+        value: "30"
+  runner:
+    image: grafana/k6:2.4.0
+    env: *env
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        memory: 512Mi

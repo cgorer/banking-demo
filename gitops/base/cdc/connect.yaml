@@ -24,7 +24,7 @@ spec:
     - name: debezium
       artifacts:
         - type: image
-          reference: ghcr.io/huseyinbabal/banking-demo/debezium-plugin:v1.0.0-rc.1
+          reference: ghcr.io/huseyinbabal/banking-demo/debezium-plugin:v1.0.0-rc.2
   jvmOptions:
     -Xms: 256m
     -Xmx: 512m

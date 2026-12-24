@@ -57,7 +57,9 @@ jobs:
           java-version: 25
           cache: maven
       - name: CI betiklerinin testleri
-        run: python3 -m unittest discover .github/scripts/tests
+        run: |
+          python3 -m unittest discover .github/scripts/tests
+          python3 -m unittest discover gitops/tests
       - name: GitOps manifestleri
         env:
           KUBECONFORM: https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
