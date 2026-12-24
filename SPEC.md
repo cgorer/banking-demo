@@ -1095,3 +1095,91 @@ Kapsam dışı: dağıtım, `compose.yaml`'ın GHCR imajlarını kullanması, es
 2. **Uçtan uca testler yalnızca sürüm etiketinde çalışır** (önceki karar: `main`'e her birleşmede), `e2e-tests/` ya da `debezium/` değişen PR'da da çalışmaz. PR'da yalnızca derlendikleri denetlenir.
 3. **`ci` kontrolü birleştirme için zorunludur.** Kural en son, iş akışı birkaç PR'da sorunsuz çalıştıktan sonra depo ayarından açılır; önce açılsaydı `ci` işi `main`'de henüz yokken bütün PR'lar beklerdi.
 4. **İmajlar GHCR'dadır.** Yalnızca sürüm etiketinden ve testler geçtikten sonra gönderilir; `latest` her zaman sınanmış bir commit'tir.
+
+## 21. Değişiklik: müşteri uygulamasıyla contract test
+
+Durum: **onay bekliyor** (2026-12-24), uygulanmadı.
+
+Bu bölüm `transfer`'in davranışını değiştirmez; müşteri uygulamasının güvendiği davranışı teste bağlar.
+
+### 21.1 Amaç
+
+`transfer`'in cevapları bugün `contracts/transfer.yaml` ile karşılaştırılıyor (AC-38). Kod ve sözleşme **birlikte** değişirse bu testler yeşil kalır, ama eski alanı kullanan müşteri uygulaması bozulur. `notificationStatus` böyle kaldırıldı (18.3.5).
+
+Consumer-driven contract testte beklentiyi API'yi sunan değil, kullanan taraf yazar. `transfer` bu beklentiyi bozarsa kendi testi düşer.
+
+### 21.2 Kapsam
+
+Tüketici mobil uygulamadır. Depoda böyle bir uygulama olmadığı için onu `mobile-client` modülü temsil eder. Gerçek uygulama gelince sözleşmeleri onun ekibi yazar.
+
+| Senaryo | Havale | Hisse emri |
+|---|---|---|
+| Başlatma: `202`, kimlik ve `PENDING` | var | var |
+| Aynı anahtar, farklı içerik: `409 IDEMPOTENCY_KEY_REUSED` | var | var |
+| Geçersiz istek: `400 INVALID_REQUEST` | var | var |
+| Sorgu: `PENDING`, `COMPLETED`, `REJECTED` ve nedeni, `FAILED` ve nedeni | var | var |
+| Sorgu: kayıt yok, `404` | var | var |
+
+Servisler arası gRPC çağrıları ve Kafka olayları kapsam dışıdır.
+
+### 21.3 Nasıl çalışır
+
+```mermaid
+flowchart LR
+    C["contracts/consumers/mobile-client/*.yaml"]
+    C -->|sahte transfer üretilir| M["mobile-client testleri"]
+    C -->|test üretilir| T["transfer testleri<br/>(gerçek HTTP ve PostgreSQL)"]
+```
+
+- **Sözleşme**, bir istek ve ona beklenen cevaptır (YAML). Yalnızca uygulamanın **kullandığı** alanları yazar; `transfer` yeni alan eklediğinde test düşmez.
+- **`mobile-client`**, `transfer`'i çağıran küçük bir HTTP istemcisidir. Testinde Stub Runner aynı YAML'lardan sahte bir `transfer` açar. Docker gerekmez. Servis değildir; imajı ve Compose kaydı yoktur.
+- **`transfer`** tarafında eklenti her sözleşme için bir `*ContractIT` testi üretir. Testler açık olan gerçek porta istek atar. Sorgulanan kayıtları ortak üst sınıf (`ConsumerContractBase`) hazırlar, workflow çalıştırılmaz. Üretilen kod depoya girmez.
+- `contracts/transfer.yaml` API'nin tamamını anlatmaya devam eder; consumer sözleşmeleri onun yerine geçmez.
+
+**Kırıcı değişiklik nasıl yapılır?** Önce uygulama o alanı kullanmayı bırakır ve sözleşmesinden çıkarır, sonra `transfer` alanı siler.
+
+### 21.4 Teknoloji ve yapı
+
+| Parça | Sürüm | Not |
+|---|---|---|
+| Spring Cloud Contract | 5.0.3 | Yeni bağımlılık, yalnızca testte; `transfer`'in çalışma zamanı bağımlılıkları değişmez |
+| REST Assured | 7.0.1 | Contract'ın getirdiği 5.5.7, Boot'un yönettiği Groovy 5 ile gövdesiz isteklerde `NullPointerException` verir |
+
+Spring Boot 4.1.2 ve Java 25 ile iki örnek sözleşmede denendi (2026-12-24): iki taraf da çalıştı. `failureCode` hem koddan hem `transfer.yaml`'dan silinince contract testi düştü.
+
+Eklentide `incrementalContractTests=false` verilir. Varsayılan ayarla, `clean` yapılmayan derlemede üretilen testler sessizce kayboluyordu (üç koşunun ikisinde); bu ayarla üçünde de çalıştılar.
+
+```text
+contracts/consumers/mobile-client/    sözleşmeler
+mobile-client/                        HTTP istemcisi ve testleri
+transfer/                             ConsumerContractBase, eklenti ayarı
+.github/                              mobile-client testleri lint işinde çalışır
+```
+
+```bash
+./mvnw -pl mobile-client verify                          # tüketici tarafı
+./mvnw -pl transfer verify -Dit.test='*ContractIT'       # sağlayıcı tarafı
+```
+
+**CI:** `contracts/` değişince `transfer`'in testleri zaten çalışır (20.2). `mobile-client`'ın testleri Docker istemediği için her PR'da lint işinde çalışır; yalnızca `mobile-client/` değişen PR servis testi ya da imaj başlatmaz.
+
+### 21.5 Başarı kriterleri
+
+- **AC-80** 21.2'deki her senaryonun sözleşmesi vardır; hem `mobile-client` hem `transfer` testinde doğrulanır.
+- **AC-81** Uygulamanın kullandığı bir alan koddan ve `transfer.yaml`'dan birlikte silinirse `transfer`'in contract testi düşer.
+- **AC-82** `transfer` cevaba yeni alan eklediğinde contract testleri yeşil kalır.
+- **AC-83** Bir sözleşme değişince `transfer`'in contract testleri PR'da çalışır.
+- **AC-84** Contract testleri `clean` yapılmadan art arda koşulduğunda da çalışır.
+
+AC-81, AC-82 ve AC-84 kodu geçici olarak bozup elle denenir, sonucu PR'a yazılır.
+
+### 21.6 Riskler
+
+- **Tüketiciyi de biz yazıyoruz.** Gerçek uygulama gelene kadar sözleşmeler bizim tahminimizdir.
+- **Sürüm uyumu.** REST Assured, Contract'ın sınandığı sürümden iki ana sürüm ileridedir. Contract yükseltilince bu ayarın hâlâ gerekli olup olmadığına bakılır.
+
+### 21.7 Sınırlar
+
+- **Her zaman:** Müşteriye açık bir uç değişince önce consumer sözleşmesine bak.
+- **Önce sor:** Var olan bir consumer sözleşmesini değiştirmek ya da silmek; yeni tüketici eklemek.
+- **Asla:** `transfer`'in testi geçsin diye sözleşmeyi değiştirme. Uygulamanın kullanmadığı alanı sözleşmeye yazma.
