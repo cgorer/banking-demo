@@ -1,0 +1,80 @@
+# Veritabanına yalnızca sahibi bağlanabilir; PUBLIC'in iznini CloudNativePG kaldırır.
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: account
+spec:
+  cluster:
+    name: postgres
+  name: account
+  owner: account
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: fastgateway
+spec:
+  cluster:
+    name: postgres
+  name: fastgateway
+  owner: fastgateway
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: fraud
+spec:
+  cluster:
+    name: postgres
+  name: fraud
+  owner: fraud
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: notification
+spec:
+  cluster:
+    name: postgres
+  name: notification
+  owner: notification
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: stock
+spec:
+  cluster:
+    name: postgres
+  name: stock
+  owner: stock
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: temporal
+spec:
+  cluster:
+    name: postgres
+  name: temporal
+  owner: temporal
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: temporal-visibility
+spec:
+  cluster:
+    name: postgres
+  name: temporal_visibility
+  owner: temporal
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: transfer
+spec:
+  cluster:
+    name: postgres
+  name: transfer
+  owner: transfer

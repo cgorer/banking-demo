@@ -1,0 +1,30 @@
+# SPEC 22.3.3. Commit, en az bir replika yazmadan tamamlanmaz; kaybolan bir bloke K1'i bozardı.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: postgres
+spec:
+  instances: 3
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie
+  storage:
+    size: 5Gi
+  affinity:
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: required
+  postgresql:
+    parameters:
+      max_connections: "300"
+      # Yeni replika checkpoint'in bitmesini bekler; varsayılan 0.9 onu 4,5 dakikaya yayar.
+      checkpoint_completion_target: "0"
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: required
+      # Geride kalan replika primary yapılmaz; onaylanmış işlem kaybolacağına yazma durur.
+      failoverQuorum: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 1Gi

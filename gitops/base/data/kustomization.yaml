@@ -1,0 +1,9 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Manifest silinse bile Flux veriyi silmez.
+commonAnnotations:
+  kustomize.toolkit.fluxcd.io/prune: disabled
+resources:
+  - postgres.yaml
+  - roles.yaml
+  - databases.yaml
