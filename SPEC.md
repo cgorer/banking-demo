@@ -1193,6 +1193,8 @@ Bu bölüm iş kurallarını değiştirmez; sistemin nerede ve nasıl çalışt�
 
 ### 22.1 Amaç
 
+> **`prod` şimdilik kurulmuyor (2026-12-24).** Bu bölümde `prod` için yazılanlar uygulanmadı; AC-96 ve AC-86'nın `prod` kısmı kapsam dışıdır. O zamana kadar kararlı bir etiket imaj yayınlar ama hiçbir ortama çıkmaz.
+
 Bütün sistem yerel bir kind kümesinde, bu depodaki manifestlerden, iki ayrı ortam olarak çalışır: `testing` ve `prod`. Kümeye elle `kubectl apply` yapılmaz: Flux depoyu izler ve kümeyi `main`'deki hale getirir.
 
 Kazanç: PostgreSQL ve Kafka'nın bir kopyası ölünce sistemin çalışmaya devam ettiği ve K1-K5'in bozulmadığı gösterilebilir. Compose'da ikisi de tek kopyadır.
