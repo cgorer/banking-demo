@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 class HappyPathIT extends BankingScenario {
@@ -58,16 +57,10 @@ class HappyPathIT extends BankingScenario {
   /** Aynı DNS adının arkasında üç {@code account} örneği var; hepsi iş yapmalı. */
   @Test
   void ac66_callsAreSpreadOverEveryAccountInstance() {
-    var sender = bank.openAccount("1000.00");
+    var sender = bank.openAccount("10000.00");
 
-    // 20 çağrı: üç transfer örneğinden en az biri, üç account örneğini de dolaşacak kadar çağırır.
-    var ids = Stream.generate(() -> startTransfer(sender, RECEIVER)).limit(10).toList();
-    ids.forEach(id -> awaitStatus(id, "COMPLETED", Duration.ofSeconds(15)));
-
-    assertBalance(sender, "0.00", "0.00");
-    assertThat(bank.account.logsOfInstances())
-        .hasSize(3)
-        .allSatisfy(logs -> assertThat(ids).anyMatch(id -> logs.contains("[" + id + "]")));
+    // Başka bir test örnek öldürdüyse trafiğe dönmesi beklenir (CrashIT).
+    awaitCallsOnEveryAccountInstance(sender, RECEIVER, Duration.ofSeconds(60));
   }
 
   /** Ortam açılırken üçer örnek aynı boş veritabanını kurmaya çalışmıştır. */
