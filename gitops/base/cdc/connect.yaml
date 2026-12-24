@@ -71,6 +71,13 @@ spec:
     # Arka arkaya iki failover'da slot kaybolabilir. O zaman outbox baştan okunur: satırlar silinmez,
     # notification tekrarları eler.
     snapshot.mode: when_needed
+    # Havale gelmezken slot ilerlemez, Temporal'ın yazdığı WAL ise birikir ve sınırı aşınca slot
+    # geçersiz olur. Bu yüzden Debezium 10 sn'de bir transfer veritabanına bir kayıt yazıp okur.
+    heartbeat.interval.ms: 10000
+    heartbeat.action.query: SELECT pg_logical_emit_message(false, 'heartbeat', '')
+    # Kayıt Kafka'ya gitmez; okunmuş olması slot'u ilerletmeye yeter.
+    message.prefix.exclude.list: heartbeat
+    topic.heartbeat.name: transfer-db.heartbeat
     transforms: outbox
     transforms.outbox.type: io.debezium.transforms.outbox.EventRouter
     transforms.outbox.route.topic.replacement: ${routedByValue}.events
