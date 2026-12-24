@@ -139,8 +139,10 @@ class StockClientIT {
   void closedServiceIsNotAnUncertainOrder() {
     SERVER.stop();
     try {
-      assertThat(stock.place(id, PURCHASE)).isInstanceOf(NotProcessed.class);
+      // Önce sorgu: istemci bağlantının koptuğunu onunla öğrenir. Hemen emir gitseydi kopan
+      // bağlantıya yazılıp belirsiz sayılabilirdi.
       assertThat(stock.query(id)).isInstanceOf(DecisionLookup.NoAnswer.class);
+      assertThat(stock.place(id, PURCHASE)).isInstanceOf(NotProcessed.class);
     } finally {
       SERVER.start();
     }
