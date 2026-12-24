@@ -27,8 +27,8 @@ docker compose up --build -d --wait
 
 | Adres | Ne |
 |---|---|
-| `localhost:8082` | Müşteri API'si (`transfer`) |
-| `localhost:8182` | Hesap sorgusu (`account`) |
+| `localhost:8082`-`8084` | Müşteri API'si (`transfer`, üç örnek) |
+| `localhost:8182`-`8184` | Hesap sorgusu (`account`, üç örnek) |
 | `localhost:8382` | Simülatör ayarı (`fast-gateway`) |
 | <http://localhost:8233> | Temporal arayüzü: her havalenin adımları |
 | <http://localhost:18080> | Kafka arayüzü (`admin` / `admin`) |

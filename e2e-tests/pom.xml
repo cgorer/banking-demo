@@ -69,6 +69,19 @@
     </dependency>
     <dependency>
       <groupId>com.bank</groupId>
+      <artifactId>stock</artifactId>
+      <version>${project.version}</version>
+      <type>pom</type>
+      <scope>test</scope>
+      <exclusions>
+        <exclusion>
+          <groupId>*</groupId>
+          <artifactId>*</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>com.bank</groupId>
       <artifactId>transfer</artifactId>
       <version>${project.version}</version>
       <type>pom</type>

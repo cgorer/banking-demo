@@ -42,7 +42,7 @@ class CrashIT extends BankingScenario {
     var id = startTransfer(sender, bank.receiverThat(ACCEPT_NO_RESPONSE));
     awaitPaymentFrom(sender);
 
-    bank.stopAccounts();
+    bank.account.stop();
     await()
         .atMost(Duration.ofSeconds(30))
         .untilAsserted(() ->
