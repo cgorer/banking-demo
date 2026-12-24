@@ -1,6 +1,6 @@
 # Uygulama Planı: FAST Havale Sistemi — V1
 
-Kaynak spec: `SPEC.md` ve onu değiştiren `SPEC-temporal.md` (metinde "T"; çelişirlerse o geçerlidir). Aşama 6: `SPEC-hisse.md`. Aşama 7: `SPEC.md` 18. bölüm. Aşama 8: `SPEC.md` 19. bölüm. Aşama 9: `SPEC.md` 20. bölüm. Aşama 10: `SPEC.md` 21. bölüm
+Kaynak spec: `SPEC.md` ve onu değiştiren `SPEC-temporal.md` (metinde "T"; çelişirlerse o geçerlidir). Aşama 6: `SPEC-hisse.md`. Aşama 7: `SPEC.md` 18. bölüm. Aşama 8: `SPEC.md` 19. bölüm. Aşama 9: `SPEC.md` 20. bölüm. Aşama 10: `SPEC.md` 21. bölüm. Aşama 11: `SPEC.md` 22. bölüm
 
 Görevler GitHub Issues'da izlenir: [huseyinbabal/banking-demo](https://github.com/huseyinbabal/banking-demo/issues). Durum, kabul kriterleri ve doğrulama adımları oradadır; bu dosya yalnızca sırayı, teknik kararları ve riskleri tutar. `tasks/todo.md` yoktur.
 
@@ -59,6 +59,17 @@ flowchart LR
     87 --> 88 --> 91
     87 --> 89 --> 90 --> 91
     125 --> 126 --> 127
+    131 --> 132
+    132 --> 133
+    132 --> 134
+    133 --> 136
+    135 --> 136
+    134 --> 137
+    136 --> 137
+    137 --> 138
+    138 --> 139
+    139 --> 140
+    140 --> 141
 ```
 
 #1-#20, #32, #33, #43-#53, #58-#64 ve #69-#77 tamamlandı.
@@ -69,9 +80,11 @@ flowchart LR
 
 **Aşama 9 (CI) öne alındı (2026-12-23):** #87-#90 tamamlandı; yukarıdaki sıra devam eder. #91 depo ayarıdır ve en az üç gerçek PR bekler, başka görevi durdurmaz.
 
+**Aşama 11 (Kubernetes) #127'den sonra gelir.** Aşama 10'a bağlı değildir, istenirse öne alınabilir. #135 hiçbir şeyi beklemez; #132 bitince #133 ile #134 paraleldir.
+
 ## Görevler
 
-Liste yapılış sırasındadır: önce Aşama 10, sonra Aşama 9, sonra Aşama 8, sonra Aşama 7'nin kalanı, sonra diğer açık görevler.
+Liste yapılış sırasındadır: önce Aşama 10, sonra Aşama 11, sonra Aşama 9, sonra Aşama 8, sonra Aşama 7'nin kalanı, sonra diğer açık görevler.
 
 ### [Aşama 10: Müşteri uygulamasıyla contract test](https://github.com/huseyinbabal/banking-demo/milestone/10)
 
@@ -84,6 +97,30 @@ Kaynak: `SPEC.md` 21. bölüm. İlk görev tek senaryoyu iki taraftan ve CI'da �
 Kontrol noktası 1 (#125 sonrası): contract testi `clean` olmadan da çalışır (AC-84) ve CI kaydında görünür. Sözleşmenin biçimi gözden geçirilir; kalan senaryolar onu izler.
 
 Kontrol noktası 2 (#127 sonrası): AC-80..AC-84 yeşil; 21.2'deki her satırın sözleşmesi vardır.
+
+### [Aşama 11: Kubernetes ve GitOps](https://github.com/huseyinbabal/banking-demo/milestone/11)
+
+Kaynak: `SPEC.md` 22. bölüm. Birlikte denenmemiş parçalar (senkron PostgreSQL, slot failover'ı, Temporal'ın şeması) servislerden önce kanıtlanır. `testing` tamamlanmadan `prod` açılmaz.
+
+1. [#131](https://github.com/huseyinbabal/banking-demo/issues/131) Flux kümeyi depodan kurar
+2. [#132](https://github.com/huseyinbabal/banking-demo/issues/132) PostgreSQL kümesi ve ayrı veritabanları (önce: #131)
+3. [#133](https://github.com/huseyinbabal/banking-demo/issues/133) Kafka ve failover'dan sağ çıkan Debezium (önce: #132)
+4. [#134](https://github.com/huseyinbabal/banking-demo/issues/134) Temporal PostgreSQL üzerinde (önce: #132)
+5. [#135](https://github.com/huseyinbabal/banking-demo/issues/135) Sorgu ortasında kopan veritabanı bağlantısı 503 dönsün
+6. [#136](https://github.com/huseyinbabal/banking-demo/issues/136) CI: ilk sürüm adayı ve herkese açık imajlar (önce: #133, #135)
+7. [#137](https://github.com/huseyinbabal/banking-demo/issues/137) altı servis testing'de (önce: #134, #136)
+8. [#138](https://github.com/huseyinbabal/banking-demo/issues/138) bildirimler ve dayanıklılık betiği (önce: #137)
+9. [#139](https://github.com/huseyinbabal/banking-demo/issues/139) prod ortamı (önce: #138)
+10. [#140](https://github.com/huseyinbabal/banking-demo/issues/140) rc testing'e, kararlı sürüm prod'a kendiliğinden çıkar (önce: #139)
+11. [#141](https://github.com/huseyinbabal/banking-demo/issues/141) sıfırdan kurulum, README ve spec (önce: #140)
+
+Kontrol noktası 1 (#133 ve #134 sonrası): failover'da commit edilmiş satır ve olay kaybolmaz. Kaybolursa servislere geçilmez, 22.3.3 ve 22.3.5 yeniden kararlaştırılır.
+
+Kontrol noktası 2 (#136): `v1.0.0-rc.1` etiketini göndermek ve paketleri herkese açmak depo sahibinin onayıyladır; açma geri alınamaz.
+
+Kontrol noktası 3 (#138 sonrası): AC-87..AC-92 `testing`'de yeşildir; `prod`'a geçmeden sonuçlar gözden geçirilir.
+
+Kontrol noktası 4 (#141 sonrası): AC-85..AC-98'in hepsi doğrulanmıştır.
 
 ### [Aşama 9: CI (GitHub Actions)](https://github.com/huseyinbabal/banking-demo/milestone/9) — öncelikli
 
@@ -221,6 +258,7 @@ Geçici bir projede Java 25 ve Spring Boot 4.1.2 ile denendi (2026-12-22):
 
 Denenmemiş tasarım kararları:
 
+- GitOps görevleri birleşmeden denenir: `FluxInstance`'ın izlediği dal geçici olarak PR dalına çevrilir, birleşmeden önce `main`'e döner. Depo sahibinin kümesi yerine ayrı adlı bir kind kümesi kullanılır.
 - Kararlar workflow kodundadır ve `TestWorkflowEnvironment` ile sınanır. Ayrı bir `SagaDecider` ve `saga` tablosu yoktur.
 - FAST gönderimi her zaman tek denemelik activity'dir. Belirsiz sonuç ayrı bir activity'ye geçer ve geri dönmez (T 3.4).
 - Hata yolları gelene kadar (#13-#16) başarılı olmayan her adım havaleyi incelemeye alır; release yapılmaz.
@@ -238,6 +276,9 @@ Denenmemiş tasarım kararları:
 
 | Risk | Etki | Önlem |
 |---|---|---|
+| Failover'dan sonra Debezium'un slot'u bulamaması ya da olay atlaması | Yüksek | #133 servislerden önce, geçici tabloyla ve tekrarlanarak kanıtlar. |
+| Docker Desktop'ın belleğinin iki ortama yetmemesi | Orta | #139 ölçer; en az 32 GB verilir, yetmezse `testing` küçültülür (22.6). |
+| Kopan bağlantıyı "işlenmedi" saymanın commit edilmiş bir blokeyi gizlemesi | Yüksek | #135 commit anındaki kopmayı belirsiz bırakır ve ayrıca sınar. |
 | Üretilen contract testlerinin hiç çalışmadığı hâlde derlemenin yeşil kalması | Yüksek | AC-84, #125'te art arda koşularak denenir. |
 | Belirsiz bir hatanın `NOT_PROCESSED` sayılması: giden paranın blokesi kalkar | Yüksek | Sınıflandırma #10'da tek başına kanıtlanır. Tanınmayan her hata `UNKNOWN` sayılır. #15'te gönderim sonuçlarının bütün sıralamaları denenir (AC-42). |
 | İstisna zincirinin sarmalanması: yukarıdaki ayar bağlantı reddini `IOException` içine koyuyor | Yüksek | Sınıflandırıcı en dıştaki nedene değil tüm zincire bakar. `HttpConnectTimeoutException`, üst tipi `HttpTimeoutException`'dan önce kontrol edilir. |
