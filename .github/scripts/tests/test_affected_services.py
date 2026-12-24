@@ -51,6 +51,7 @@ class AffectedServicesTest(unittest.TestCase):
             "e2e-tests/src/test/java/A.java",
             "e2e-tests/pom.xml",
             "debezium/transfer-outbox.json",
+            "gitops/operators/strimzi.yaml",
             "SPEC.md",
             "account/README.md",
             "tasks/plan.md",
