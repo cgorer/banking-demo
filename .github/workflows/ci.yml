@@ -228,24 +228,6 @@ jobs:
             e2e-tests/target/failsafe-reports/
             e2e-tests/target/*.log
           if-no-files-found: ignore
-
-  # PR'da imaj yalnızca derlenir.
-  images:
-    needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.images != '[]'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: İmajları derle
-        env:
-          IMAGES: ${{ needs.changes.outputs.images }}
-        run: .github/scripts/images.sh "$IMAGES"
-
   # Bir test düşerse hiçbir imaj gönderilmez.
   publish:
     needs: [changes, lint, test, e2e]
