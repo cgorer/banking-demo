@@ -14,6 +14,16 @@ spec:
     - helm-controller
   cluster:
     type: kubernetes
+  kustomize:
+    patches:
+      # Düzeltme gelince, bozuk sürümün hazır olması için süre dolana kadar beklenmesin.
+      - target:
+          kind: Deployment
+          name: kustomize-controller
+        patch: |
+          - op: add
+            path: /spec/template/spec/containers/0/args/-
+            value: --feature-gates=CancelHealthCheckOnNewRevision=true
   sync:
     kind: GitRepository
     url: https://github.com/huseyinbabal/banking-demo.git

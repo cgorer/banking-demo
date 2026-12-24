@@ -15,3 +15,36 @@ spec:
   sourceRef:
     kind: GitRepository
     name: flux-system
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: testing-data
+  namespace: flux-system
+spec:
+  dependsOn:
+    - name: testing
+  interval: 10m
+  retryInterval: 1m
+  timeout: 10m
+  path: ./gitops/base/data
+  targetNamespace: testing
+  prune: true
+  wait: true
+  # Durumu henüz yazılmamış kaynak hazır sayılmasın.
+  healthCheckExprs:
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Cluster
+      inProgress: "!has(status.conditions) || !status.conditions.exists(e, e.type == 'Ready')"
+      current: status.conditions.exists(e, e.type == 'Ready' && e.status == 'True')
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: DatabaseRole
+      inProgress: "!has(status.applied) || status.observedGeneration != metadata.generation"
+      current: status.applied
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Database
+      inProgress: "!has(status.applied) || status.observedGeneration != metadata.generation"
+      current: status.applied
+  sourceRef:
+    kind: GitRepository
+    name: flux-system

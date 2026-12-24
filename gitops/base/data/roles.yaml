@@ -1,0 +1,84 @@
+# Parolayı CloudNativePG üretir ve <ad>-password Secret'ına yazar (SPEC 22.3.4).
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: account
+spec:
+  cluster:
+    name: postgres
+  name: account
+  login: true
+  password:
+    mode: generate
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: fastgateway
+spec:
+  cluster:
+    name: postgres
+  name: fastgateway
+  login: true
+  password:
+    mode: generate
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: fraud
+spec:
+  cluster:
+    name: postgres
+  name: fraud
+  login: true
+  password:
+    mode: generate
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: notification
+spec:
+  cluster:
+    name: postgres
+  name: notification
+  login: true
+  password:
+    mode: generate
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: stock
+spec:
+  cluster:
+    name: postgres
+  name: stock
+  login: true
+  password:
+    mode: generate
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: temporal
+spec:
+  cluster:
+    name: postgres
+  name: temporal
+  login: true
+  password:
+    mode: generate
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: transfer
+spec:
+  cluster:
+    name: postgres
+  name: transfer
+  login: true
+  password:
+    mode: generate
