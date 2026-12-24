@@ -1322,7 +1322,7 @@ Servislerin birbiriyle konuşması Kiali'de canlı bir harita olarak görülür 
 - **Kafka'nın ağ kuralları:** Strimzi yalnızca Kafka'nın portlarını açar, mesh trafiği ise 15008'den gelir. Ayrı bir `NetworkPolicy` bu portu `testing`'in içinden gelenlere açar. Sonucu: ortamdaki her pod Kafka'nın iç portlarına da ulaşabilir; o portlar yine Strimzi'nin sertifikasını ister.
 - **Harita bağlantı düzeyindedir (L4):** Kimin kimle, ne kadar konuştuğu ve bağlantı hataları görünür. HTTP ve gRPC durum kodları için araya bir waypoint vekili gerekir; kurulmamıştır.
 - **Yük dağıtımı değişmez:** `transfer`, `account` pod'larına kendisi dağıtır (22.3.7).
-- **Prometheus ve Grafana** `kube-prometheus-stack` ile gelir. Veri bir gün tutulur ve kalıcı değildir.
+- **Prometheus ve Grafana** `kube-prometheus-stack` ile gelir. Veri bir gün tutulur ve kalıcı değildir. Istio'nun yedi hazır panosu Grafana'da `istio` klasöründedir; HTTP panelleri waypoint olmadığı için boş kalır.
 - **Kiali giriş istemez**, bu yüzden yalnızca okur ve dışarıya açılmaz: `kubectl -n istio-system port-forward svc/kiali 20001`.
 - **Bedeli:** `testing` artık Istio'ya bağlıdır. Mesh'teki pod'un ağı, düğümündeki `ztunnel` çalışmadan kurulamaz; bu yüzden Flux ortamı `mesh` adımından sonra kurar. Kiali, Prometheus ve Grafana ise beklenmez.
 

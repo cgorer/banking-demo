@@ -50,6 +50,13 @@ spec:
       enabled: false
     kubeScheduler:
       enabled: false
+    grafana:
+      sidecar:
+        dashboards:
+          # Pano, ConfigMap'indeki notta yazan klasöre konur.
+          folderAnnotation: grafana_folder
+          provider:
+            foldersFromFilesStructure: true
     prometheus:
       prometheusSpec:
         # Veri kalıcı değildir; pod yeniden açılınca geçmiş silinir.
@@ -62,7 +69,10 @@ spec:
           limits:
             memory: 1536Mi
       additionalPodMonitors:
+        # Istio'nun panoları ve Kiali ölçümleri "app" etiketiyle arar.
         ztunnel:
+          podTargetLabels:
+            - app
           namespaceSelector:
             matchNames:
               - istio-system
@@ -73,6 +83,8 @@ spec:
             - port: ztunnel-stats
               path: /stats/prometheus
         istiod:
+          podTargetLabels:
+            - app
           namespaceSelector:
             matchNames:
               - istio-system

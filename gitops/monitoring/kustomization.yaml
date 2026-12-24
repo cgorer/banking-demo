@@ -3,3 +3,21 @@ kind: Kustomization
 resources:
   - kiali.yaml
   - monitoring.yaml
+# Istio'nun kendi panoları: https://grafana.com/orgs/istio/dashboards (2026-12-17 sürümleri).
+configMapGenerator:
+  - name: istio-dashboards
+    namespace: monitoring
+    files:
+      - dashboards/istio-control-plane-dashboard.json
+      - dashboards/istio-mesh-dashboard.json
+      - dashboards/istio-performance-dashboard.json
+      - dashboards/istio-service-dashboard.json
+      - dashboards/istio-wasm-extension-dashboard.json
+      - dashboards/istio-workload-dashboard.json
+      - dashboards/istio-ztunnel-dashboard.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        grafana_dashboard: "1"
+      annotations:
+        grafana_folder: istio
