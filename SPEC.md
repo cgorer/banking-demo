@@ -1200,7 +1200,7 @@ Kazanç: PostgreSQL ve Kafka'nın bir kopyası ölünce sistemin çalışmaya de
 
 ```mermaid
 flowchart LR
-    G[("GitHub: main<br/>deploy/")] -->|izler| F["Flux<br/>(Flux Operator + FluxInstance)"]
+    G[("GitHub: main<br/>gitops/")] -->|izler| F["Flux<br/>(Flux Operator + FluxInstance)"]
     F --> O["operators<br/>CloudNativePG, Strimzi"]
     O --> D["data<br/>PostgreSQL ×3, Kafka ×3"]
     D --> T["temporal"]
@@ -1226,7 +1226,7 @@ Flux ve operatörler kendi namespace'lerinde, geri kalan her şey `banking` name
 
 #### 22.3.1 GitOps
 
-- `FluxInstance`, Flux'u kurar ve bu deponun `main` dalındaki `deploy/clusters/kind` klasörünü izler. Depo herkese açık olduğu için parola gerekmez.
+- `FluxInstance`, Flux'u kurar ve bu deponun `main` dalındaki `gitops/clusters/kind` klasörünü izler. Depo herkese açık olduğu için parola gerekmez.
 - Elle yapılan değişiklik geri alınır. Depodan silinen kaynak kümeden de silinir; PostgreSQL ve Kafka bunun dışındadır (`prune: disabled`), çünkü silinmeleri veri kaybıdır.
 - **Hazır olma:** CNPG `Cluster`'ı ilk anda durum bildirmez ve Flux onu hazır sayabilir. Operatör kaynakları için `healthCheckExprs` ile `Ready` koşulu beklenir.
 
@@ -1294,7 +1294,7 @@ Sürümler 2026-12-24'te kontrol edildi. CloudNativePG 1.31 ve Flux 2.10, Kubern
 | Debezium | 3.8.0.Final |
 
 ```text
-deploy/
+gitops/
   kind/cluster.yaml          1 control-plane, 3 worker
   flux/flux-instance.yaml    elle uygulanan tek kaynak
   clusters/kind/             Flux'un izlediği klasör: beş Kustomization ve sıraları
@@ -1303,17 +1303,17 @@ deploy/
 ```
 
 ```bash
-kind create cluster --name banking-gitops --config deploy/kind/cluster.yaml
+kind create cluster --name banking-gitops --config gitops/kind/cluster.yaml
 helm install flux-operator oci://ghcr.io/controlplaneio-fluxcd/charts/flux-operator \
   --version 0.65.0 -n flux-system --create-namespace --kube-context kind-banking-gitops
-kubectl --context kind-banking-gitops apply -f deploy/flux/flux-instance.yaml
+kubectl --context kind-banking-gitops apply -f gitops/flux/flux-instance.yaml
 flux --context kind-banking-gitops get kustomizations --watch
 kubectl --context kind-banking-gitops -n banking port-forward svc/transfer 8082
 ```
 
 Bütün komutlar kümeyi açıkça yazar; geçerli context başka bir küme olabilir.
 
-**CI:** `deploy/` değişince servis testi ve imaj çalışmaz. Lint işi manifestleri derler ve şemalarına göre denetler. `images` işine Debezium eklentisi eklenir. kind kümesi CI'da açılmaz.
+**CI:** `gitops/` değişince servis testi ve imaj çalışmaz. Lint işi manifestleri derler ve şemalarına göre denetler. `images` işine Debezium eklentisi eklenir. kind kümesi CI'da açılmaz.
 
 ### 22.5 Başarı kriterleri
 
@@ -1329,7 +1329,7 @@ Bütün komutlar kümeyi açıkça yazar; geçerli context başka bir küme olab
 - **AC-94** Şemaya uymayan manifest `ci` kontrolünü kırmızı yapar.
 - **AC-95** `docker compose up` ve var olan bütün testler değişmeden çalışır.
 
-**Test düzeyi:** AC-94 CI'dadır. Diğerleri yerel kümede elle doğrulanır; AC-88..AC-92 için `deploy/` altında tekrar çalıştırılabilir bir betik bulunur.
+**Test düzeyi:** AC-94 CI'dadır. Diğerleri yerel kümede elle doğrulanır; AC-88..AC-92 için `gitops/` altında tekrar çalıştırılabilir bir betik bulunur.
 
 ### 22.6 Riskler
 
@@ -1338,7 +1338,7 @@ Bütün komutlar kümeyi açıkça yazar; geçerli context başka bir küme olab
 - **Bilinen hata daha sık görülür.** Sorgu ortasında kopan veritabanı bağlantısı `503` yerine `500`/`INTERNAL` dönüyor. Para için güvenlidir (`UNKNOWN` sayılır), ama müşteri failover anında `500` görür. Bu iş kapsamında düzeltilmesi önerilir.
 - **Bellek.** Tahmin 10-12 GB. Compose ortamı ya da uçtan uca testler aynı anda çalıştırılmamalıdır.
 - **kind'da disk düğüme bağlıdır.** Düğüm tamamen silinirse üzerindeki PostgreSQL kopyası geri gelmez, yeniden oluşturulur.
-- **GHCR paketleri.** Kümenin çekebilmesi için paketler herkese açılmalıdır (20.8); bu geri alınamaz.
+- **GHCR paketleri.** Biri özel kalırsa o servis `ImagePullBackOff`'ta bekler ve sonraki adımlar başlamaz. Açma işlemi geri alınamaz.
 
 ### 22.7 Sınırlar
 
@@ -1350,8 +1350,8 @@ Kapsam dışı: bulut kümesi, Ingress ve TLS, yedekleme ve geri yükleme, izlem
 
 Uygulanınca 16. bölümdeki "Kubernetes" kapsam dışı satırı, 9-11 ve 20.2-20.3 güncellenir.
 
-### 22.8 Açık sorular
+### 22.8 Karara bağlanan sorular
 
-1. **İmajlar GHCR'dan mı gelsin?** Öneri: evet. İlk `v*` etiketi gerekir ve paketleri depo sahibi herkese açar. Diğer yol `kind load`'dur; o zaman sürüm Git'ten yönetilmez.
-2. **Kafka üç düğüm mü?** Öneri: evet, PostgreSQL ile aynı dayanıklılık için. Tek düğüm yaklaşık 1,5 GB kazandırır ama AC-91'in Kafka kısmı düşer.
-3. **Manifestler bu depoda mı?** Öneri: evet, `deploy/` altında. Ayrı depo, tek geliştiricili bir demo için ek iştir.
+1. **İmajlar GHCR'dan gelir ve parola istemez.** İlk `v*` etiketinden sonra depo sahibi paketleri bir kez herkese açar: GHCR yeni paketi, depo herkese açık olsa da özel oluşturur (20.8). Açılana kadar küme imajları çekemez.
+2. **Kafka üç düğümdür.**
+3. **Manifestler bu depoda, `gitops/` altındadır.**
