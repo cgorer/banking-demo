@@ -75,3 +75,41 @@ spec:
   sourceRef:
     kind: GitRepository
     name: flux-system
+---
+# İlk sürüm yayınlanana kadar hazır olmaz; bu yüzden başka hiçbir adım bunu beklemez.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: testing-images
+  namespace: flux-system
+spec:
+  dependsOn:
+    - name: testing
+  interval: 10m
+  retryInterval: 1m
+  timeout: 2m
+  path: ./gitops/envs/testing/images
+  prune: true
+  wait: true
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: testing-apps
+  namespace: flux-system
+spec:
+  dependsOn:
+    - name: testing-data
+    - name: testing-temporal
+  interval: 10m
+  retryInterval: 1m
+  timeout: 10m
+  path: ./gitops/envs/testing/apps
+  prune: true
+  wait: true
+  sourceRef:
+    kind: GitRepository
+    name: flux-system

@@ -1,0 +1,19 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: testing
+resources:
+  - ../../../base/images
+  - automation.yaml
+patches:
+  # Yalnızca sürüm adayları: v1.1.0-rc.2 seçilir, v1.1.0 seçilmez.
+  - target:
+      kind: ImagePolicy
+    patch: |
+      - op: add
+        path: /spec/filterTags
+        value:
+          pattern: '^v(?P<version>[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+)$'
+          extract: $version
+      - op: replace
+        path: /spec/policy/semver/range
+        value: ">=1.0.0-0"

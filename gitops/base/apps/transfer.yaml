@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: transfer
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: transfer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: transfer
+    spec:
+      # Süren activity'ler 30 sn beklenir (WorkerStarter); kalanı web sunucusunun kapanışınadır.
+      terminationGracePeriodSeconds: 60
+      topologySpreadConstraints:
+        - topologyKey: kubernetes.io/hostname
+          maxSkew: 1
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: transfer
+          # Sürüm geçişinde eski ve yeni pod'lar ayrı sayılır.
+          matchLabelKeys:
+            - pod-template-hash
+      containers:
+        - name: app
+          image: ghcr.io/huseyinbabal/banking-demo/transfer
+          ports:
+            - name: http
+              containerPort: 8082
+          env:
+            - name: SPRING_DATASOURCE_URL
+              value: jdbc:postgresql://postgres-rw:5432/transfer
+            - name: SPRING_DATASOURCE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: transfer-password
+                  key: username
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: transfer-password
+                  key: password
+            - name: SPRING_TEMPORAL_CONNECTION_TARGET
+              value: temporal-frontend:7233
+            - name: SPRING_GRPC_CLIENT_CHANNEL_ACCOUNT_TARGET
+              value: dns:///account:9182
+            - name: SPRING_GRPC_CLIENT_CHANNEL_FRAUD_TARGET
+              value: dns:///fraud:9282
+            - name: SPRING_GRPC_CLIENT_CHANNEL_FASTGATEWAY_TARGET
+              value: dns:///fast-gateway:9382
+            - name: SPRING_GRPC_CLIENT_CHANNEL_STOCK_TARGET
+              value: dns:///stock:9582
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: transfer
+spec:
+  selector:
+    app.kubernetes.io/name: transfer
+  ports:
+    - name: http
+      port: 8082
+      targetPort: http

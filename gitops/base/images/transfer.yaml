@@ -1,0 +1,19 @@
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: transfer
+spec:
+  image: ghcr.io/huseyinbabal/banking-demo/transfer
+  interval: 1m
+---
+# Hangi sürümlerin seçileceğini ortam belirler (gitops/envs/<ortam>/images).
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: transfer
+spec:
+  imageRepositoryRef:
+    name: transfer
+  policy:
+    semver:
+      range: ">=1.0.0"
