@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: prod
+  annotations:
+    # Namespace silinirse içindeki veritabanı da silinir; Flux bunu kendiliğinden yapmasın.
+    kustomize.toolkit.fluxcd.io/prune: disabled

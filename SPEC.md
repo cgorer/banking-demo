@@ -976,6 +976,7 @@ Etikette altı servisin de test edilmesinin iki nedeni var: PR'ların karşıla�
 | `contracts/`, kök `pom.xml`, `mvnw`, `.mvn/`, `.github/` | altısı da | altısı da |
 | `Dockerfile`, `.dockerignore`, `compose.yaml` | yok | altısı da |
 | `e2e-tests/`, `debezium/` | yok (lint, uçtan uca testleri derler) | yok |
+| `gitops/` | yok (lint, manifestleri denetler) | yok |
 | `*.md`, `tasks/`, `kafka-ui/`, `redocly.yaml`, `.gitignore` | yok | yok |
 | Listede olmayan her dosya | altısı da | altısı da |
 
@@ -983,7 +984,7 @@ Son satır bilinçlidir: yeni bir klasör unutulursa fazla test çalışır, eks
 
 ### 20.3 İşler
 
-- **Lint:** `./mvnw spotless:check`, artı `e2e-tests`'in derlenmesi. Uçtan uca testler PR'da çalışmadığı için en azından derlendikleri burada görülür.
+- **Lint:** `./mvnw spotless:check`, artı `e2e-tests`'in derlenmesi. Uçtan uca testler PR'da çalışmadığı için en azından derlendikleri burada görülür. `gitops/` manifestleri de burada denetlenir (22.4).
 - **Test:** servis başına `./mvnw -pl <servis> verify`; birim ve entegrasyon testleri birlikte. Testler Docker'ı runner'ın kendisinden kullanır.
 - **Docker imajı:** `docker buildx bake`, servis tanımlarını `compose.yaml`'dan okur; Maven derlemesi bütün servisler için bir kez çalışır. PR'da imaj yalnızca derlenir. Sürüm etiketinde `ghcr.io/huseyinbabal/banking-demo/<servis>` adıyla; commit SHA'sı, sürüm (`v1.0.0`) ve `latest` etiketiyle gönderilir. Bir test düşerse hiçbir imaj gönderilmez. `latest` yalnızca en büyük sürümün çalışmasında taşınır.
 - **Mimari:** Gönderilen imajlar `linux/amd64` ve `linux/arm64` içerir; GitHub makineleri amd64, geliştirici Mac'leri arm64'tür. Jar mimariden bağımsız olduğu için yalnızca son katman iki kez hazırlanır.
@@ -1336,7 +1337,7 @@ git tag v1.1.0-rc.1 && git push origin v1.1.0-rc.1     # testing'e çıkar
 
 Bütün komutlar kümeyi açıkça yazar; geçerli context başka bir küme olabilir.
 
-**CI:** `gitops/` değişince servis testi ve imaj çalışmaz. Lint işi manifestleri derler ve şemalarına göre denetler. `images` işine Debezium eklentisi eklenir. kind kümesi CI'da açılmaz.
+**CI:** `gitops/` değişince servis testi ve imaj çalışmaz. Lint işi manifestleri derler ve şemalarına göre denetler (`.github/scripts/validate_manifests.py`); chart'ları da depodaki değerlerle açıp denetler. `images` işine Debezium eklentisi eklenir. kind kümesi CI'da açılmaz.
 
 ### 22.5 Başarı kriterleri
 

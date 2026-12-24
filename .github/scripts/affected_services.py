@@ -12,7 +12,7 @@ SERVICES = ["account", "fast-gateway", "fraud", "notification", "stock", "transf
 
 # Hiçbir servis bunlara bakmaz. Hiçbir listede olmayan dosya bütün servisleri çalıştırır:
 # unutulan bir klasör fazla test demektir, eksik test değil.
-UNRELATED = {"e2e-tests", "debezium", "tasks", "kafka-ui", "redocly.yaml", ".gitignore"}
+UNRELATED = {"e2e-tests", "debezium", "gitops", "tasks", "kafka-ui", "redocly.yaml", ".gitignore"}
 ONLY_IMAGES = {"Dockerfile", ".dockerignore", "compose.yaml"}
 
 

@@ -58,6 +58,15 @@ jobs:
           cache: maven
       - name: CI betiklerinin testleri
         run: python3 -m unittest discover .github/scripts/tests
+      - name: GitOps manifestleri
+        env:
+          KUBECONFORM: https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
+          SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/kubeconform.tar.gz" "$KUBECONFORM"
+          echo "$SHA256  $RUNNER_TEMP/kubeconform.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/kubeconform.tar.gz" -C "$RUNNER_TEMP" kubeconform
+          PATH="$RUNNER_TEMP:$PATH" python3 .github/scripts/validate_manifests.py
       # Uçtan uca testler PR'da çalışmaz; en azından derlendikleri burada görülür.
       - name: Biçim ve derleme
         run: ./mvnw -B -ntp spotless:check test-compile

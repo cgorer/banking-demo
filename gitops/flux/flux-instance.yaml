@@ -1,0 +1,22 @@
+# Elle uygulanan tek manifest; kümedeki geri kalan her şeyi Flux depodan kurar (SPEC 22.4).
+apiVersion: fluxcd.controlplane.io/v1
+kind: FluxInstance
+metadata:
+  name: flux
+  namespace: flux-system
+spec:
+  distribution:
+    version: 2.10.x
+    registry: ghcr.io/fluxcd
+  components:
+    - source-controller
+    - kustomize-controller
+    - helm-controller
+  cluster:
+    type: kubernetes
+  sync:
+    kind: GitRepository
+    url: https://github.com/huseyinbabal/banking-demo.git
+    ref: refs/heads/main
+    path: gitops/clusters/kind
+    pullSecret: github-token
