@@ -6,9 +6,9 @@ resources:
   - ../../../base/apps
 images:
   - name: ghcr.io/huseyinbabal/banking-demo/account
-    newTag: v1.0.0-rc.1 # {"$imagepolicy": "testing:account:tag"}
+    newTag: v1.0.0-rc.2 # {"$imagepolicy": "testing:account:tag"}
   - name: ghcr.io/huseyinbabal/banking-demo/fast-gateway
-    newTag: v1.0.0-rc.1 # {"$imagepolicy": "testing:fast-gateway:tag"}
+    newTag: v1.0.0-rc.2 # {"$imagepolicy": "testing:fast-gateway:tag"}
   - name: ghcr.io/huseyinbabal/banking-demo/fraud
     newTag: v1.0.0-rc.1 # {"$imagepolicy": "testing:fraud:tag"}
   - name: ghcr.io/huseyinbabal/banking-demo/notification
@@ -16,4 +16,4 @@ images:
   - name: ghcr.io/huseyinbabal/banking-demo/stock
     newTag: v1.0.0-rc.1 # {"$imagepolicy": "testing:stock:tag"}
   - name: ghcr.io/huseyinbabal/banking-demo/transfer
-    newTag: v1.0.0-rc.1 # {"$imagepolicy": "testing:transfer:tag"}
+    newTag: v1.0.0-rc.2 # {"$imagepolicy": "testing:transfer:tag"}
