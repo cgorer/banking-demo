@@ -67,9 +67,7 @@ flowchart LR
     134 --> 137
     136 --> 137
     137 --> 138
-    138 --> 139
-    139 --> 140
-    140 --> 141
+    138 --> 141
 ```
 
 #1-#20, #32, #33, #43-#53, #58-#64, #69-#77, #131-#134, #136 ve #137 tamamlandı.
@@ -110,17 +108,17 @@ Kaynak: `SPEC.md` 22. bölüm. Birlikte denenmemiş parçalar (senkron PostgreSQ
 6. [#136](https://github.com/huseyinbabal/banking-demo/issues/136) CI: ilk sürüm adayı ve herkese açık imajlar (önce: #133, #135)
 7. [#137](https://github.com/huseyinbabal/banking-demo/issues/137) altı servis testing'de (önce: #134, #136)
 8. [#138](https://github.com/huseyinbabal/banking-demo/issues/138) bildirimler ve dayanıklılık betiği (önce: #137)
-9. [#139](https://github.com/huseyinbabal/banking-demo/issues/139) prod ortamı (önce: #138)
-10. [#140](https://github.com/huseyinbabal/banking-demo/issues/140) rc testing'e, kararlı sürüm prod'a kendiliğinden çıkar (önce: #139)
-11. [#141](https://github.com/huseyinbabal/banking-demo/issues/141) sıfırdan kurulum, README ve spec (önce: #140)
+9. [#139](https://github.com/huseyinbabal/banking-demo/issues/139) prod ortamı: şimdilik yapılmıyor, kapatıldı (2026-12-24)
+10. [#140](https://github.com/huseyinbabal/banking-demo/issues/140) rc testing'e, kararlı sürüm prod'a kendiliğinden çıkar: `testing` kısmı çalışıyor, `prod` kısmı yapılmıyor, kapatıldı (2026-12-24)
+11. [#141](https://github.com/huseyinbabal/banking-demo/issues/141) sıfırdan kurulum, README ve spec (önce: #138)
 
 Kontrol noktası 1 (#133 ve #134 sonrası): failover'da commit edilmiş satır ve olay kaybolmaz. İlk denemede arka arkaya failover'lar slot'u sildi, connector durdu; `when_needed` eksik olayları geri getirdi. Düzeltmeden sonraki tekrar denemesi depo sahibinin kararıyla #138'e bırakıldı (2026-12-24); servislere geçiş onu beklemez.
 
 Kontrol noktası 2 (#136): `v1.0.0-rc.1` etiketini göndermek ve paketleri herkese açmak depo sahibinin onayıyladır; açma geri alınamaz.
 
-Kontrol noktası 3 (#138 sonrası): AC-87..AC-92 `testing`'de yeşildir; `prod`'a geçmeden sonuçlar gözden geçirilir.
+Kontrol noktası 3 (#138 sonrası): AC-87..AC-92 `testing`'de yeşildir; sonuçlar gözden geçirilir.
 
-Kontrol noktası 4 (#141 sonrası): AC-85..AC-98'in hepsi doğrulanmıştır.
+Kontrol noktası 4 (#141 sonrası): `prod` ile ilgili olanlar dışında AC-85..AC-98 doğrulanmıştır.
 
 ### [Aşama 9: CI (GitHub Actions)](https://github.com/huseyinbabal/banking-demo/milestone/9) — öncelikli
 
