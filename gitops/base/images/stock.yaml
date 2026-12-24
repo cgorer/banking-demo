@@ -1,0 +1,19 @@
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: stock
+spec:
+  image: ghcr.io/huseyinbabal/banking-demo/stock
+  interval: 1m
+---
+# Hangi sürümlerin seçileceğini ortam belirler (gitops/envs/<ortam>/images).
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: stock
+spec:
+  imageRepositoryRef:
+    name: stock
+  policy:
+    semver:
+      range: ">=1.0.0"

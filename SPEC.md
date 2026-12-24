@@ -1248,11 +1248,11 @@ flowchart LR
     ST["v1.1.0"] --> CI2["CI: bütün testler"] --> G2["GHCR"] --> P2["prod ImagePolicy"] --> K2["Flux main'e yazar"] --> P["prod"]
 ```
 
-- Her namespace'te servis başına bir `ImagePolicy` ve ortam başına bir `ImageUpdateAutomation` bulunur. Otomasyon yalnızca kendi ortamının klasörünü değiştirir (`gitops/envs/testing` ya da `gitops/envs/prod`).
+- Her namespace'te servis başına bir `ImagePolicy` ve ortam başına bir `ImageUpdateAutomation` bulunur. Otomasyon yalnızca kendi ortamının klasörünü değiştirir (`gitops/envs/testing/apps` ya da `gitops/envs/prod/apps`). Bunlar ayrı bir Flux adımındadır (`testing-images`): ilk sürüm yayınlanana kadar hazır olmazlar ve veritabanını bekletmemelidirler.
 - Seçilen sürüm `main`'e commit olarak yazılır, küme oradan güncellenir. Hangi ortamda hangi sürümün ne zaman çalıştığı Git geçmişinden okunur.
 - **Kararlı etiketi göndermek `prod`'a yayma onayıdır**; ondan sonra insan adımı yoktur. Kararlı etiket, `testing`'de denenmiş son `rc` ile aynı commit'e konur. İmaj yeniden derlenir, kod aynıdır.
 - `testing` kararlı etiketi almaz, son `rc`'de kalır.
-- **`latest`** yalnızca kararlı sürümde taşınır. Bugünkü iş akışı `v1.1.0-rc.1`'i de en büyük sürüm sayıp `latest`'i ona taşırdı; düzeltilir. Manifestlerde `latest` kullanılmaz.
+- **`latest`** yalnızca kararlı sürümde taşınır. Kuralı `.github/scripts/image_tags.py` uygular. Manifestlerde `latest` kullanılmaz.
 - **Geri dönüş:** Yalnızca commit'i geri almak yetmez, otomasyon aynı sürümü yeniden yazar. Önce o ortamın `ImageUpdateAutomation`'ı durdurulur (`suspend: true`, Git'ten), sonra sürüm geri alınır. Kalıcı çözüm yeni bir yama sürümüdür.
 
 **Depoya erişim.** `FluxInstance` depoya HTTPS ve bir GitHub token'ıyla bağlanır (`sync.pullSecret`); aynı token hem okur hem otomasyonun commit'ini yazar. Token `gh` CLI'dan alınıp doğrudan kümedeki Secret'a aktarılır (22.4). Ekrana, dosyaya, komut geçmişine ya da depoya yazılmaz. #91 ile `main` korunursa bu commit'lere istisna tanınır.
@@ -1323,8 +1323,8 @@ gitops/
   flux/flux-instance.yaml    elle uygulanan tek kaynak
   clusters/kind/             Flux'un izlediği klasör: Kustomization'lar ve sıraları
   operators/                 iki ortamın ortak operatörleri
-  base/                      data/  temporal/  apps/  cdc/
-  envs/testing/  envs/prod/  namespace, imaj sürümleri, ImagePolicy, ImageUpdateAutomation
+  base/                      data/  temporal/  apps/  images/  cdc/
+  envs/testing/  envs/prod/  namespace; apps/ imaj sürümleri; images/ ImagePolicy, ImageUpdateAutomation
   debezium-plugin/Dockerfile
 ```
 

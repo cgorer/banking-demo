@@ -266,15 +266,13 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      # latest en büyük sürümdedir; eski sürümün yeniden çalıştırılması onu geri almasın.
       - name: İmajları derle ve gönder
         env:
           IMAGES: ${{ needs.changes.outputs.images }}
         run: |
-          tags=("$GITHUB_SHA" "$GITHUB_REF_NAME")
-          newest=$(git -c versionsort.suffix=- ls-remote --refs --sort=-version:refname origin 'refs/tags/v*' \
-            | sed -n '1s|.*refs/tags/||p')
-          if [ "$newest" = "$GITHUB_REF_NAME" ]; then tags+=(latest); fi
+          tags=$(git ls-remote --refs origin 'refs/tags/v*' \
+            | python3 .github/scripts/image_tags.py "$GITHUB_REF_NAME" "$GITHUB_SHA")
+          mapfile -t tags <<< "$tags"
           .github/scripts/images.sh "$IMAGES" "ghcr.io/$GITHUB_REPOSITORY" "${tags[@]}"
 
   # Atlanan iş sorun değildir; düşen ya da iptal edilen iş kırmızıdır.

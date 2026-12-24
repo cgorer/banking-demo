@@ -1,0 +1,19 @@
+# newTag satırlarını Flux yazar; yanındaki yorum hangi ImagePolicy'ye bakacağını söyler.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: testing
+resources:
+  - ../../../base/apps
+images:
+  - name: ghcr.io/huseyinbabal/banking-demo/account
+    newTag: v1.0.0-rc.1 # {"$imagepolicy": "testing:account:tag"}
+  - name: ghcr.io/huseyinbabal/banking-demo/fast-gateway
+    newTag: v1.0.0-rc.1 # {"$imagepolicy": "testing:fast-gateway:tag"}
+  - name: ghcr.io/huseyinbabal/banking-demo/fraud
+    newTag: v1.0.0-rc.1 # {"$imagepolicy": "testing:fraud:tag"}
+  - name: ghcr.io/huseyinbabal/banking-demo/notification
+    newTag: v1.0.0-rc.1 # {"$imagepolicy": "testing:notification:tag"}
+  - name: ghcr.io/huseyinbabal/banking-demo/stock
+    newTag: v1.0.0-rc.1 # {"$imagepolicy": "testing:stock:tag"}
+  - name: ghcr.io/huseyinbabal/banking-demo/transfer
+    newTag: v1.0.0-rc.1 # {"$imagepolicy": "testing:transfer:tag"}

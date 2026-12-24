@@ -1,0 +1,29 @@
+# Seçilen sürümü main'e yazar. Geri dönüşte önce suspend: true yapılır (SPEC 22.3.2).
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageUpdateAutomation
+metadata:
+  name: testing
+spec:
+  interval: 1m
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+    namespace: flux-system
+  git:
+    checkout:
+      ref:
+        branch: main
+    commit:
+      author:
+        name: flux
+        email: flux@users.noreply.github.com
+      messageTemplate: |
+        chore: testing imajlarını güncelle
+
+        {{ range .Changed.Changes }}{{ .Setter }}: {{ .OldValue }} -> {{ .NewValue }}
+        {{ end }}
+    push:
+      branch: main
+  update:
+    strategy: Setters
+    path: ./gitops/envs/testing/apps
