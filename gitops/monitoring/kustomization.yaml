@@ -3,6 +3,7 @@ kind: Kustomization
 resources:
   - kiali.yaml
   - monitoring.yaml
+  - tempo.yaml
 # Istio'nun kendi panoları: https://grafana.com/orgs/istio/dashboards (2026-12-17 sürümleri).
 configMapGenerator:
   - name: istio-dashboards
