@@ -3,6 +3,8 @@ package com.bank.transfer.workflow;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import io.grpc.Status;
+import io.opentelemetry.api.trace.StatusCode;
 import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
@@ -102,6 +104,29 @@ class WorkflowTracingIT extends WorkflowScenario {
                 .filteredOn(s -> s.getParentSpanId().equals(complete.getSpanId()))
                 .extracting(SpanData::getName)
                 .anyMatch(name -> name.contains("outbox")));
+  }
+
+  @Test
+  void everyActivityAttemptIsItsOwnSpanAndFailedOnesAreErrors() throws Exception {
+    PARTICIPANTS.answerFirst(
+        FakeParticipants.FRAUD_CHECK,
+        FakeParticipants.fails(Status.Code.UNAVAILABLE, "TEMPORARILY_UNAVAILABLE"),
+        FakeParticipants.fails(Status.Code.UNAVAILABLE, "TEMPORARILY_UNAVAILABLE"));
+    var body =
+        """
+        {"senderIban":"%s","receiverIban":"%s","amount":"%s"}\
+        """
+            .formatted(SENDER, RECEIVER, AMOUNT);
+    var id = UUID.fromString(post("/transfers", body, "/transferId"));
+    awaitWorkflow(id, WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_COMPLETED);
+
+    var trace = traceUntil("RunActivity:Complete");
+
+    assertThat(trace)
+        .filteredOn(s -> s.getName().equals("RunActivity:CheckFraud"))
+        .extracting(s -> s.getStatus().getStatusCode())
+        .containsExactlyInAnyOrder(StatusCode.ERROR, StatusCode.ERROR, StatusCode.UNSET);
+    assertThat(trace.toString()).doesNotContain(SENDER, RECEIVER, AMOUNT);
   }
 
   @Test
