@@ -29,8 +29,23 @@ spring:
     hikari:
       # Çağıranın 5 sn'lik cevap süresinden kısa: veritabanı yoksa zamanında 503 dönebilelim.
       connection-timeout: 1000
+      # Service graph'ta veritabanının adı.
+      pool-name: stock-db
+      data-source-properties:
+        # PostgreSQL'in hata metni satırın değerlerini de taşır; IBAN ve tutar izlere yazılmasın.
+        logServerErrorDetail: false
 
+# İzde yalnızca sorgular görünür, bağlantı alıp bırakmalar değil.
+jdbc:
+  includes: query
+
+# İzler ancak MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT verilirse gönderilir (SPEC 22.3.9).
 management:
+  otlp:
+    metrics:
+      export:
+        # Ölçümleri Prometheus okur; açık kalsa servis onları localhost:4318'e göndermeyi denerdi.
+        enabled: false
   endpoint:
     health:
       show-components: always

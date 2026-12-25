@@ -1,0 +1,9 @@
+# SPEC 22.3.9. Bütün servisler izlerini buradaki ayarla gönderir; Tempo kapalıyken de çalışırlar.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tracing
+data:
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://tempo.monitoring:4318/v1/traces
+  # Her istek izlenir.
+  MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"

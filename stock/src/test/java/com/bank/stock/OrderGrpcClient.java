@@ -40,6 +40,11 @@ class OrderGrpcClient implements AutoCloseable {
     channel = ManagedChannelBuilder.forAddress("localhost", port).usePlaintext().build();
   }
 
+  /** Bundan sonraki çağrılar bu izin parçasıdır. */
+  void sendTrace(String traceparent) {
+    headers.put(Metadata.Key.of("traceparent", Metadata.ASCII_STRING_MARSHALLER), traceparent);
+  }
+
   /** Bundan sonraki çağrılar log için bu kimliği taşır. */
   void sendLogId(String logId) {
     headers.discardAll(LOG_ID);

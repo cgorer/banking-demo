@@ -23,9 +23,17 @@ spring:
     hikari:
       # Veritabanı yoksa olay da sağlık sorgusu da uzun beklemesin.
       connection-timeout: 1000
+      # Service graph'ta veritabanının adı.
+      pool-name: notification-db
+      data-source-properties:
+        # PostgreSQL'in hata metni satırın değerlerini de taşır; IBAN ve tutar izlere yazılmasın.
+        logServerErrorDetail: false
   kafka:
     # Compose ve canlı ortam SPRING_KAFKA_BOOTSTRAP_SERVERS ile ezer.
     bootstrap-servers: localhost:19092
+    listener:
+      # Mesajın taşıdığı iz sürer.
+      observation-enabled: true
     consumer:
       group-id: notification
       # Kaydı olmayan grup en baştan okur; servis açılmadan önceki olaylar atlanmaz.
@@ -34,7 +42,17 @@ spring:
         # Topic'i partition sayısını bilen Debezium açar; istemcinin varsayılanı onu kendisi açmaktır.
         "[allow.auto.create.topics]": false
 
+# İzde yalnızca sorgular görünür, bağlantı alıp bırakmalar değil.
+jdbc:
+  includes: query
+
+# İzler ancak MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT verilirse gönderilir (SPEC 22.3.9).
 management:
+  otlp:
+    metrics:
+      export:
+        # Ölçümleri Prometheus okur; açık kalsa servis onları localhost:4318'e göndermeyi denerdi.
+        enabled: false
   endpoint:
     health:
       show-components: always
