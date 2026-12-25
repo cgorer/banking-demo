@@ -60,6 +60,9 @@ class TwoInstancesIT {
     PARTICIPANTS.reset();
     first = TRANSFER.start("two-instances-first");
     second = TRANSFER.start("two-instances-second");
+    // Worker uygulamadan sonra başlar; beklenmezse bütün işi öteki örnek bitirebilir.
+    first.awaitLog("Temporal worker'ı başladı");
+    second.awaitLog("Temporal worker'ı başladı");
   }
 
   @AfterEach
