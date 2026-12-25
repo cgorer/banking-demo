@@ -1299,6 +1299,7 @@ Depo herkese açıktır, içine parola konmaz. Her rol bir `DatabaseRole` kayna�
 - **Arka arkaya iki failover** slot'u yine de silebilir: yeni katılan replikada slot, Debezium yeni primary'den okuyana kadar geçicidir ve o replika primary olursa kaybolur. Bu yüzden `snapshot.mode=when_needed` kullanılır: okuma konumu bulunamazsa `outbox` baştan okunur. Satırlar silinmediği için olay kaybolmaz; tekrarları `notification` eler (AC-55).
 - **Boşta geçen süre slot'u geçersiz kılabilir.** Slot yalnızca `transfer` veritabanındaki değişikliklerle ilerler, WAL ise bütün küme için ortaktır. Havale gelmezken Temporal'ın yazdıkları `max_slot_wal_keep_size` sınırını (1 GB) aşınca PostgreSQL slot'u geçersiz kılar ve bildirimler durur; `when_needed` bu durumda kendiliğinden toparlamaz (2026-12-24'te yaşandı). Bu yüzden Debezium 10 sn'de bir `transfer`'e bir WAL kaydı yazar (`heartbeat.action.query`); tablo ve ek izin gerekmez.
 - **Slot yine de geçersiz olursa** elle silinir (`pg_drop_replication_slot`) ve connector'ın görevi yeniden başlatılır; `outbox` baştan okunur.
+- **Ölçümler:** Düğümler kendi ölçümlerini Strimzi'nin eklentisiyle verir. Tüketici gruplarının gecikmesini (lag) `extraMetrics` pod'u ekler. İkisini de Prometheus toplar, Grafana'da `banking` klasöründeki Kafka panosu gösterir. Debezium'unkiler henüz toplanmaz.
 - **`outbox` izni** Connect'ten önce çalışan bir `Job` ile verilir. Migration'da olsaydı `debezium` rolü bulunmayan Compose ve testlerde düşerdi.
 - **Bedeli:** Slot güvenliği için bir replika kapalıyken bildirimler bekler (CNPG'nin bilinçli tercihi). Havaleler etkilenmez.
 
@@ -1413,6 +1414,7 @@ python3 gitops/tests/fraud_retry.py                    # testing'e bozuk bir fra
 python3 gitops/tests/traces.py                         # Tempo'ya deneme izi gönderir
 python3 gitops/tests/logs.py                           # testing'de iz kimliği yazan bir pod açar, sonra siler
 python3 gitops/tests/vault_secrets.py                  # Vault'a deneme değeri yazar ve liderini siler, sonra temizler
+python3 gitops/tests/kafka_metrics.py                  # Kafka ölçümleri Prometheus'a geliyor mu
 git tag v1.1.0-rc.1 && git push origin v1.1.0-rc.1     # testing'e çıkar
 ```
 

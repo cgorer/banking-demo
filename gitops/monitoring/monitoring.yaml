@@ -130,3 +130,19 @@ spec:
               app: istiod
           podMetricsEndpoints:
             - port: http-monitoring
+        # Etiketler Strimzi'nin hazır panolarının aradığı adlardır.
+        kafka:
+          namespaceSelector:
+            matchNames:
+              - testing
+          selector:
+            matchLabels:
+              strimzi.io/kind: Kafka
+          podMetricsEndpoints:
+            - port: tcp-prometheus
+              path: /metrics
+              relabelings:
+                - action: labelmap
+                  regex: __meta_kubernetes_pod_label_(strimzi_io_.+)
+                - sourceLabels: [__meta_kubernetes_pod_name]
+                  targetLabel: kubernetes_pod_name
