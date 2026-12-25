@@ -26,8 +26,8 @@ LABELS = {"namespace", "pod", "container", "service_name"}
 
 
 def unexpected_labels(labels):
-    """Loki'nin kendi eklediği ad dışında yalnızca seçtiğimiz etiketler olmalıdır."""
-    return set(labels) - LABELS - {"__name__"}
+    """Loki'nin kendi eklediği __ ile başlayan adlar sayılmaz."""
+    return {label for label in labels if not label.startswith("__")} - LABELS
 
 
 def linked_trace(loki, line):

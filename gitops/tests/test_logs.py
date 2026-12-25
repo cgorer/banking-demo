@@ -24,6 +24,9 @@ class LogsTest(unittest.TestCase):
     def test_trace_id_as_a_label_is_reported(self):
         self.assertEqual(unexpected_labels(["namespace", "pod", "trace_id"]), {"trace_id"})
 
+    def test_labels_added_by_loki_do_not_count(self):
+        self.assertEqual(unexpected_labels(["namespace", "__stream_shard__"]), set())
+
 
 if __name__ == "__main__":
     unittest.main()
