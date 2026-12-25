@@ -38,3 +38,16 @@ metadata:
 spec:
   partitions: 1
   replicas: 3
+---
+# Debezium'un nabzı (SPEC 22.3.5). Kimse okumaz.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: transfer-db.heartbeat
+  labels:
+    strimzi.io/cluster: kafka
+spec:
+  partitions: 1
+  replicas: 3
+  config:
+    retention.ms: 3600000
