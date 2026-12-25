@@ -24,3 +24,13 @@ configMapGenerator:
         grafana_dashboard: "1"
       annotations:
         grafana_folder: istio
+  - name: banking-dashboards
+    namespace: monitoring
+    files:
+      - dashboards/kafka-dashboard.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        grafana_dashboard: "1"
+      annotations:
+        grafana_folder: banking
