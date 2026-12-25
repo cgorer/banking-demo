@@ -36,7 +36,9 @@ spec:
         memory: 128Mi
       limits:
         memory: 256Mi
-  # Sertifikayı operatör üretir.
+  # Sertifikayı operatör üretir. Vault'a dışarıdan bağlanan namespace'e yalnızca CA'sı kopyalanır.
+  caNamespaces:
+    - monitoring
   config:
     # Raft ile zorunludur.
     disable_mlock: true
@@ -53,8 +55,22 @@ spec:
     ui: true
   # Servisler henüz Vault'u kullanmaz; rol ve politika onlarla birlikte eklenir.
   externalConfig:
+    policies:
+      - name: monitoring
+        rules: |
+          path "secret/data/monitoring/*" {
+            capabilities = ["read"]
+          }
     auth:
       - type: kubernetes
+        roles:
+          # monitoring/secrets/vault.yaml
+          - name: monitoring
+            bound_service_account_names: [vault-reader]
+            bound_service_account_namespaces: [monitoring]
+            audience: vault
+            token_policies: [monitoring]
+            token_ttl: 10m
     secrets:
       - path: secret
         type: kv

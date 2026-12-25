@@ -1356,6 +1356,16 @@ Bütün pod'ların logları Grafana'dan aranır ve izlerle iki yönlü bağlıd�
 - **Loglar bir gün tutulur ve kalıcı değildir.** Loki'nin pod'u yeniden açılınca silinirler. Silinen bir pod'un logları bu süre içinde okunabilir kalır.
 - **Loki kapalıyken servisler etkilenmez:** Loglar düğümdeki dosyalara yazılmayı sürdürür. Alloy yaklaşık yarım saat yeniden dener, Loki açılınca kaldığı yerden gönderir.
 
+#### 22.3.11 Sırlar
+
+External Secrets Operator, Vault'taki sırları Kubernetes Secret'ına yazar. İlk kullanımı Alertmanager'ın Slack adresidir. Veritabanı parolalarını CloudNativePG üretmeyi sürdürür (22.3.4).
+
+- **Yetki dardır:** Operatör yalnızca `monitoring` namespace'inin Secret'larını okuyup yazabilir. Varsayılan kurulumu kümedeki bütün Secret'ları okurdu. Başka bir namespace gerekirse yetki ayrıca verilir.
+- **Kimlik:** Vault'a `vault-reader` hesabının kısa ömürlü Kubernetes token'ıyla bağlanır. Depoda ve kümede saklanan bir Vault token'ı yoktur.
+- **Politika:** Vault'ta yalnızca `secret/monitoring/` altını okuyabilir, yazamaz.
+- **TLS:** Vault'un sertifikası doğrulanır. Bank-Vaults `monitoring`'e yalnızca CA sertifikasını kopyalar, anahtarını kopyalamaz.
+- **Güncelleme:** Vault'ta değişen değer Secret'a en geç bir dakikada gelir (`refreshInterval: 1m`). Vault erişilemezken mevcut Secret olduğu gibi kalır.
+
 ### 22.4 Teknoloji ve yapı
 
 Sürümler 2026-12-24'te kontrol edildi. CloudNativePG 1.31 ve Flux 2.10, Kubernetes 1.37'yi desteklediğini yazıyor; Strimzi 1.4 "1.32 ve üstü" diyor.
@@ -1373,6 +1383,7 @@ Sürümler 2026-12-24'te kontrol edildi. CloudNativePG 1.31 ve Flux 2.10, Kubern
 | Loki / Alloy | 3.7.11 (chart 22.6.1) / 1.23.0 (chart 1.17.0) |
 | Debezium | 3.8.0.Final |
 | Vault | Bank-Vaults operatörü 1.25.0; Vault 2.0.4 |
+| External Secrets Operator | 3.0.0 |
 | k6 | operatör 1.8.0 (chart 4.8.0); k6 2.4.0 |
 
 ```text
@@ -1401,6 +1412,7 @@ python3 gitops/tests/resilience.py                     # testing'de pod siler
 python3 gitops/tests/fraud_retry.py                    # testing'e bozuk bir fraud pod'u ekler, sonra kaldırır
 python3 gitops/tests/traces.py                         # Tempo'ya deneme izi gönderir
 python3 gitops/tests/logs.py                           # testing'de iz kimliği yazan bir pod açar, sonra siler
+python3 gitops/tests/vault_secrets.py                  # Vault'a deneme değeri yazar ve liderini siler, sonra temizler
 git tag v1.1.0-rc.1 && git push origin v1.1.0-rc.1     # testing'e çıkar
 ```
 
