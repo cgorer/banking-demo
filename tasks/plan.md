@@ -1,6 +1,6 @@
 # Uygulama Planı: FAST Havale Sistemi — V1
 
-Kaynak spec: `SPEC.md` ve onu değiştiren `SPEC-temporal.md` (metinde "T"; çelişirlerse o geçerlidir). Aşama 6: `SPEC-hisse.md`. Aşama 7: `SPEC.md` 18. bölüm. Aşama 8: `SPEC.md` 19. bölüm. Aşama 9: `SPEC.md` 20. bölüm. Aşama 10: `SPEC.md` 21. bölüm. Aşama 11: `SPEC.md` 22. bölüm
+Kaynak spec: `SPEC.md` ve onu değiştiren `SPEC-temporal.md` (metinde "T"; çelişirlerse o geçerlidir). Aşama 6: `SPEC-hisse.md`. Aşama 7: `SPEC.md` 18. bölüm. Aşama 8: `SPEC.md` 19. bölüm. Aşama 9: `SPEC.md` 20. bölüm. Aşama 10: `SPEC.md` 21. bölüm. Aşama 11 ve 12: `SPEC.md` 22. bölüm
 
 Görevler GitHub Issues'da izlenir: [huseyinbabal/banking-demo](https://github.com/huseyinbabal/banking-demo/issues). Durum, kabul kriterleri ve doğrulama adımları oradadır; bu dosya yalnızca sırayı, teknik kararları ve riskleri tutar. `tasks/todo.md` yoktur.
 
@@ -70,9 +70,9 @@ flowchart LR
     138 --> 141
 ```
 
-#1-#20, #32, #33, #43-#53, #58-#64, #69-#77, #131-#134 ve #136-#138 tamamlandı.
+#1-#20, #32, #33, #43-#53, #58-#64, #69-#77, #131-#134, #136-#138 ve #155 tamamlandı.
 
-**Sıradaki görev: #141.** `v1.0.0-rc.2` `testing`'dedir; Flux sürümü kendisi seçip `main`'e yazdı. #135 servisler kümeye önce çıksın diye sonraya bırakıldı ve #140'ın `testing` kısmı öne alındı (2026-12-24). Vault `testing`'de kuruludur, servisler henüz kullanmaz. Aşama 11 (Kubernetes) öne alındı (2026-12-24); #126 ve #127 bekletiliyor, #125'in PR'ı açık. Aşama 1-8 bitti; #91 depo ayarıdır, onay ister ve bu sırayı bekletmez.
+**Sıradaki görev: #156.** Aşama 12 öne alındı (2026-12-25); #141 ondan sonradır. `v1.0.0-rc.2` `testing`'dedir; Flux sürümü kendisi seçip `main`'e yazdı. #135 servisler kümeye önce çıksın diye sonraya bırakıldı ve #140'ın `testing` kısmı öne alındı (2026-12-24). Vault `testing`'de kuruludur, servisler henüz kullanmaz. Aşama 11 (Kubernetes) öne alındı (2026-12-24); #126 ve #127 bekletiliyor, #125'in PR'ı açık. Aşama 1-8 bitti; #91 depo ayarıdır, onay ister ve bu sırayı bekletmez.
 
 **Paralel yapılabilir:** #11 bitince #12 ile #32; #16 bitince #17, #18 ve #33. #13-#16 aynı workflow kodunu değiştirdiği için sıralıdır. Aşama 8'de #69 bitince #70 ile #71, #71 bitince #73 ile #75 paraleldir; `transfer` geçişleri (#72, #74, #76) sıralıdır. Aşama 7 sıralıdır; her görev bir öncekinin kanıtına dayanır. #44 bitince #45 ve #48, #61 de bitince #47 paraleldir.
 
@@ -82,7 +82,22 @@ flowchart LR
 
 ## Görevler
 
-Liste yapılış sırasındadır: önce Aşama 11, sonra Aşama 10, sonra Aşama 9, sonra Aşama 8, sonra Aşama 7'nin kalanı, sonra diğer açık görevler.
+Liste yapılış sırasındadır: önce Aşama 12, sonra Aşama 11, sonra Aşama 10, sonra Aşama 9, sonra Aşama 8, sonra Aşama 7'nin kalanı, sonra diğer açık görevler.
+
+### [Aşama 12: Gözlem, sırlar ve ağ dayanıklılığı](https://github.com/huseyinbabal/banking-demo/milestone/12)
+
+Kaynak: `SPEC.md` 22. bölüm; her görev kendi kısmını ekler. #156-#158'in kümede görünmesi yeni bir sürüm etiketi ister.
+
+1. [#155](https://github.com/huseyinbabal/banking-demo/issues/155) Tempo kurulumu
+2. [#156](https://github.com/huseyinbabal/banking-demo/issues/156) servislerin HTTP, gRPC ve veritabanı izleri (önce: #155)
+3. [#157](https://github.com/huseyinbabal/banking-demo/issues/157) Temporal workflow izleri (önce: #156)
+4. [#158](https://github.com/huseyinbabal/banking-demo/issues/158) outbox ve Kafka üzerinden kopmayan iz, service graph (önce: #157)
+5. [#159](https://github.com/huseyinbabal/banking-demo/issues/159) PostgreSQL, JVM ve servis panoları
+6. [#160](https://github.com/huseyinbabal/banking-demo/issues/160) Loki ve Alloy (önce: #155)
+7. [#161](https://github.com/huseyinbabal/banking-demo/issues/161) External Secrets ve Vault
+8. [#162](https://github.com/huseyinbabal/banking-demo/issues/162) Alertmanager ve Slack (önce: #159, #161)
+9. [#163](https://github.com/huseyinbabal/banking-demo/issues/163) waypoint, retry ve circuit breaker: retry kısmı bitti (#166), circuit breaker kaldı
+10. [#164](https://github.com/huseyinbabal/banking-demo/issues/164) Kafka'da SCRAM ve ACL
 
 ### [Aşama 10: Müşteri uygulamasıyla contract test](https://github.com/huseyinbabal/banking-demo/milestone/10)
 

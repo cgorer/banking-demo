@@ -1331,6 +1331,15 @@ Servislerin birbiriyle konuşması Kiali'de canlı bir harita olarak görülür 
 - **Kiali giriş istemez**, bu yüzden yalnızca okur ve dışarıya açılmaz: `kubectl -n istio-system port-forward svc/kiali 20001`.
 - **Bedeli:** `testing` artık Istio'ya bağlıdır. Mesh'teki pod'un ağı, düğümündeki `ztunnel` çalışmadan kurulamaz; bu yüzden Flux ortamı `mesh` adımından sonra kurar. Kiali, Prometheus ve Grafana ise beklenmez.
 
+#### 22.3.9 Dağıtık izleme
+
+Bir isteğin geçtiği servisler Grafana'da tek iz olarak açılır. Servislerin iz göndermesi #156-#158 ile gelir; o zamana kadar Tempo boştur.
+
+- **İzler Tempo'ya OTLP ile gönderilir:** `tempo.monitoring:4317` (gRPC) ve `:4318` (HTTP). Tempo tek kopyadır, mesh'in dışındadır; `testing`'deki pod'lar ona şifresiz bağlanır.
+- **İzler bir gün tutulur ve kalıcı değildir.** Tempo'nun pod'u yeniden açılınca silinirler.
+- **Service graph'ı Tempo üretir.** `service-graphs` ve `span-metrics` işlemcileri izleri ölçüme çevirip Prometheus'a yazar; Grafana'daki Tempo veri kaynağı haritayı oradan çizer. Kiali'nin haritası bağlantılardan, bu harita izlerden çıkar.
+- **Tempo beklenmez:** Hiçbir Flux adımı ona bağlı değildir.
+
 ### 22.4 Teknoloji ve yapı
 
 Sürümler 2026-12-24'te kontrol edildi. CloudNativePG 1.31 ve Flux 2.10, Kubernetes 1.37'yi desteklediğini yazıyor; Strimzi 1.4 "1.32 ve üstü" diyor.
@@ -1344,6 +1353,7 @@ Sürümler 2026-12-24'te kontrol edildi. CloudNativePG 1.31 ve Flux 2.10, Kubern
 | Temporal | chart 1.10.0, sunucu 1.33.0 |
 | Istio / Kiali | 1.32.2 (ambient) / 2.36.1 |
 | Prometheus, Grafana | `kube-prometheus-stack` 96.9.5 |
+| Tempo | 3.1.2 (chart 3.2.2) |
 | Debezium | 3.8.0.Final |
 | Vault | Bank-Vaults operatörü 1.25.0; Vault 2.0.4 |
 | k6 | operatör 1.8.0 (chart 4.8.0); k6 2.4.0 |
@@ -1354,7 +1364,7 @@ gitops/
   flux/flux-instance.yaml    elle uygulanan tek kaynak
   clusters/kind/             Flux'un izlediği klasör: Kustomization'lar ve sıraları
   operators/                 iki ortamın ortak operatörleri
-  mesh/  monitoring/         Istio; Prometheus, Grafana ve Kiali
+  mesh/  monitoring/         Istio; Prometheus, Grafana, Tempo ve Kiali
   base/                      data/  temporal/  vault/  apps/  images/  cdc/
   envs/testing/  envs/prod/  namespace; apps/ imaj sürümleri; images/ ImagePolicy, ImageUpdateAutomation
   debezium-plugin/Dockerfile
@@ -1372,6 +1382,7 @@ flux --context kind-banking-gitops get kustomizations --watch
 kubectl --context kind-banking-gitops -n testing port-forward svc/transfer 8082
 python3 gitops/tests/resilience.py                     # testing'de pod siler
 python3 gitops/tests/fraud_retry.py                    # testing'e bozuk bir fraud pod'u ekler, sonra kaldırır
+python3 gitops/tests/traces.py                         # Tempo'ya deneme izi gönderir
 git tag v1.1.0-rc.1 && git push origin v1.1.0-rc.1     # testing'e çıkar
 ```
 
@@ -1422,7 +1433,7 @@ Bütün komutlar kümeyi açıkça yazar; geçerli context başka bir küme olab
 - **Önce sor:** PostgreSQL ya da Kafka kaynağını silmek veya yeniden oluşturmak, senkron kopyalamayı gevşetmek, kararlı etiket göndermek, `prod`'da pod silmek, kind dışında bir kümeye kurmak.
 - **Asla:** Depoya parola koyma. GitHub token'ını yazdırma ya da kind dışında bir kümeye koyma. `prod`'un kuralını `rc` alacak biçimde genişletme. Replikadan bakiye okuma. Bu kimlik doğrulamasız sistemi dışarıya açma.
 
-Kapsam dışı: bulut kümesi, Ingress ve TLS, yedekleme ve geri yükleme, alarm, dağıtık izleme (tracing), otomatik ölçekleme, Debezium ve operatör sürümlerinin otomatik güncellenmesi, Kafka UI, Kafka kimlik doğrulaması, Compose'daki verinin taşınması.
+Kapsam dışı: bulut kümesi, Ingress ve TLS, yedekleme ve geri yükleme, alarm, otomatik ölçekleme, Debezium ve operatör sürümlerinin otomatik güncellenmesi, Kafka UI, Kafka kimlik doğrulaması, Compose'daki verinin taşınması.
 
 Uygulanınca 16. bölümdeki "Kubernetes" kapsam dışı satırı, 9-11 ve 20.2-20.3 güncellenir.
 

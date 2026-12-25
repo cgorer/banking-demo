@@ -51,6 +51,18 @@ spec:
     kubeScheduler:
       enabled: false
     grafana:
+      additionalDataSources:
+        - name: Tempo
+          type: tempo
+          uid: tempo
+          url: http://tempo.monitoring:3200
+          access: proxy
+          jsonData:
+            nodeGraph:
+              enabled: true
+            # Service graph'ı Tempo üretir, Prometheus saklar.
+            serviceMap:
+              datasourceUid: prometheus
       sidecar:
         dashboards:
           # Pano, ConfigMap'indeki notta yazan klasöre konur.
@@ -62,6 +74,8 @@ spec:
         # Veri kalıcı değildir; pod yeniden açılınca geçmiş silinir.
         retention: 1d
         scrapeInterval: 15s
+        # Tempo, izlerden çıkardığı ölçümleri buraya yazar.
+        enableRemoteWriteReceiver: true
         resources:
           requests:
             cpu: 100m
