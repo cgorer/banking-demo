@@ -6,6 +6,7 @@ resources:
   - fraud.yaml
   - notification.yaml
   - stock.yaml
+  - tracing.yaml
   - transfer.yaml
   - waypoint.yaml
 patches:
@@ -30,6 +31,9 @@ patches:
                 type: RuntimeDefault
             containers:
               - name: app
+                envFrom:
+                  - configMapRef:
+                      name: tracing
                 env:
                   - name: JAVA_TOOL_OPTIONS
                     value: -XX:MaxRAMPercentage=50

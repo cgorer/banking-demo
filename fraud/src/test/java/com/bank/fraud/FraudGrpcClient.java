@@ -26,6 +26,9 @@ class FraudGrpcClient implements AutoCloseable {
   private static final Metadata.Key<String> LOG_ID =
       Metadata.Key.of("x-transfer-id", Metadata.ASCII_STRING_MARSHALLER);
 
+  private static final Metadata.Key<String> TRACE =
+      Metadata.Key.of("traceparent", Metadata.ASCII_STRING_MARSHALLER);
+
   private final ManagedChannel channel;
 
   FraudGrpcClient(int port) {
@@ -48,6 +51,13 @@ class FraudGrpcClient implements AutoCloseable {
   CheckTransferResponse checkWithLogId(String logId, UUID transferId, String iban, String amount) {
     var headers = new Metadata();
     headers.put(LOG_ID, logId);
+    return check(headers, transferId.toString(), iban, amount);
+  }
+
+  CheckTransferResponse checkInTrace(
+      String traceparent, UUID transferId, String iban, String amount) {
+    var headers = new Metadata();
+    headers.put(TRACE, traceparent);
     return check(headers, transferId.toString(), iban, amount);
   }
 

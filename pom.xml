@@ -32,10 +32,21 @@
     <spotless.version>3.12.0</spotless.version>
     <json-schema-validator.version>3.0.9</json-schema-validator.version>
     <temporal.version>1.42.0</temporal.version>
+    <datasource-micrometer.version>2.3.1</datasource-micrometer.version>
   </properties>
 
   <dependencyManagement>
     <dependencies>
+      <dependency>
+        <groupId>net.ttddyy.observation</groupId>
+        <artifactId>datasource-micrometer-spring-boot</artifactId>
+        <version>${datasource-micrometer.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>net.ttddyy.observation</groupId>
+        <artifactId>datasource-micrometer-opentelemetry</artifactId>
+        <version>${datasource-micrometer.version}</version>
+      </dependency>
       <dependency>
         <groupId>com.networknt</groupId>
         <artifactId>json-schema-validator</artifactId>

@@ -329,6 +329,7 @@ Tutarlar `NUMERIC(19,2)`, zamanlar `TIMESTAMPTZ`. Kullanılabilir bakiye = `bala
 ## 9. Teknoloji
 
 - Java 25, Spring Boot 4.1.2 (Web MVC, JDBC, Flyway, Validation, Actuator), PostgreSQL 18
+- İzler: Spring Boot'un OpenTelemetry starter'ı; SQL için Datasource Micrometer 2.3.1 (22.3.9)
 - Servisler arası gRPC: Spring gRPC (19.4)
 - Saga: Temporal (`SPEC-temporal.md` 4)
 - Bildirim: outbox, Debezium, Kafka (18.4)
@@ -1333,10 +1334,15 @@ Servislerin birbiriyle konuşması Kiali'de canlı bir harita olarak görülür 
 
 #### 22.3.9 Dağıtık izleme
 
-Bir isteğin geçtiği servisler Grafana'da tek iz olarak açılır. Servislerin iz göndermesi #156-#158 ile gelir; o zamana kadar Tempo boştur.
+Bir isteğin geçtiği servisler Grafana'da tek iz olarak açılır. Workflow'un izi (#157) ile bildirimin izi (#158) henüz bu ize bağlı değildir.
 
 - **İzler Tempo'ya OTLP ile gönderilir:** `tempo.monitoring:4317` (gRPC) ve `:4318` (HTTP). Tempo tek kopyadır, mesh'in dışındadır; `testing`'deki pod'lar ona şifresiz bağlanır.
 - **İzler bir gün tutulur ve kalıcı değildir.** Tempo'nun pod'u yeniden açılınca silinirler.
+- **Servisler izi Spring Boot'un OpenTelemetry desteğiyle üretir:** gelen HTTP isteği, gRPC çağrısının iki ucu, SQL sorgusu ve okunan Kafka mesajı ayrı span'dir. Bağlam `traceparent` başlığıyla taşınır.
+- **Adres verilmezse iz gönderilmez** (`MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT`). Compose ve testler bu yüzden Tempo istemez. `testing`'de her istek izlenir; başka yerde varsayılan %10'dur (`MANAGEMENT_TRACING_SAMPLING_PROBABILITY`).
+- **Tempo kapalıyken servisler çalışır:** İzler arka planda gönderilir, gönderilemeyenler atılır.
+- **IBAN, tutar ve sorgu parametreleri izlere yazılmaz.** Hesap sorgusunun adresi kalıbıyla (`/accounts/{iban}`) görünür. PostgreSQL'in hata metnindeki satır ayrıntısı bunun için kapatılır; loglarda da görünmez.
+- **Sağlık sorguları ve arka plan görevleri izlenmez.**
 - **Service graph'ı Tempo üretir.** `service-graphs` ve `span-metrics` işlemcileri izleri ölçüme çevirip Prometheus'a yazar; Grafana'daki Tempo veri kaynağı haritayı oradan çizer. Kiali'nin haritası bağlantılardan, bu harita izlerden çıkar.
 - **Tempo beklenmez:** Hiçbir Flux adımı ona bağlı değildir.
 
