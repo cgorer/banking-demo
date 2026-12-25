@@ -14,7 +14,64 @@
   },
   "timezone": "browser",
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "topic",
+        "label": "Topic",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(kafka_log_log_size, topic)",
+          "refId": "topic"
+        },
+        "definition": "label_values(kafka_log_log_size, topic)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "group",
+        "label": "Consumer group",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(kafka_consumergroup_members, consumergroup)",
+          "refId": "group"
+        },
+        "definition": "label_values(kafka_consumergroup_members, consumergroup)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      }
+    ]
   },
   "annotations": {
     "list": []
@@ -23,7 +80,7 @@
     {
       "id": 1,
       "type": "row",
-      "title": "Durum",
+      "title": "Durum (bütün küme, filtrelerden etkilenmez)",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -35,7 +92,7 @@
     },
     {
       "type": "stat",
-      "title": "Çalışan düğüm",
+      "title": "Düğüm",
       "description": "Prometheus'un ulaşabildiği Kafka düğümü. Biri kapalıyken yazma sürer, ikisi kapalıyken durur.",
       "targets": [
         {
@@ -101,7 +158,7 @@
     },
     {
       "type": "stat",
-      "title": "Aktif controller",
+      "title": "Controller",
       "description": "Her an tam olarak bir düğüm controller olmalıdır.",
       "targets": [
         {
@@ -167,7 +224,7 @@
     },
     {
       "type": "stat",
-      "title": "Eksik kopyalı partition",
+      "title": "Eksik kopya",
       "description": "Kopyalarından biri geride kalan partition'lar. Bir düğüm yeniden başlarken kısa süre artar.",
       "targets": [
         {
@@ -229,7 +286,7 @@
     },
     {
       "type": "stat",
-      "title": "Yazılamayan partition",
+      "title": "Yazılamayan",
       "description": "min.insync.replicas'ın altına düşenler; bunlara mesaj yazılamaz.",
       "targets": [
         {
@@ -291,7 +348,7 @@
     },
     {
       "type": "stat",
-      "title": "Bekleyen bildirim",
+      "title": "Bekleyen",
       "description": "notification'ın henüz okumadığı mesajlar.",
       "targets": [
         {
@@ -357,7 +414,7 @@
     },
     {
       "type": "stat",
-      "title": "İşlenemeyen mesaj",
+      "title": "DLT",
       "description": "DLT topic'lerinde duran mesajlar. Sıfırdan büyükse bir bildirim gönderilememiştir.",
       "targets": [
         {
@@ -420,7 +477,7 @@
     {
       "id": 8,
       "type": "row",
-      "title": "Olaylar",
+      "title": "Topic'ler (üstteki topic filtresi)",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -432,12 +489,12 @@
     },
     {
       "type": "timeseries",
-      "title": "Gelen olay",
-      "description": "Debezium'un outbox'tan yazdığı havale ve hisse olayları.",
+      "title": "Gelen mesaj",
+      "description": "Seçili topic'lere saniyede yazılan mesaj.",
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (topic) (rate(kafka_server_brokertopicmetrics_messagesinpersec_total{job=\"monitoring/kafka\",topic=~\".*[.]events\"}[$__rate_interval]))",
+          "expr": "sum by (topic) (rate(kafka_server_brokertopicmetrics_messagesinpersec_total{job=\"monitoring/kafka\",topic!=\"\",topic=~\"$topic\"}[$__rate_interval]))",
           "legendFormat": "{{topic}}"
         }
       ],
@@ -446,7 +503,7 @@
           "color": {
             "mode": "palette-classic-by-name"
           },
-          "unit": "suffix: olay/sn",
+          "unit": "suffix: mesaj/sn",
           "min": 0,
           "custom": {
             "drawStyle": "line",
@@ -483,6 +540,126 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "transfer-db.heartbeat"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "debezium-offsets"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "transfer.events.notification.dlt"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "stock-order.events.notification.dlt"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#0aac23"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "debezium-status"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9887ef"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "__consumer_offsets"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#eb6263"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "debezium-configs"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9c9c9c"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "__cluster_metadata"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9c9c9c"
                 }
               }
             ]
@@ -509,18 +686,18 @@
       "gridPos": {
         "x": 0,
         "y": 6,
-        "w": 12,
+        "w": 8,
         "h": 8
       }
     },
     {
       "type": "timeseries",
-      "title": "Okunmayı bekleyen olay",
-      "description": "notification grubunun gecikmesi. Sürekli artıyorsa tüketici yetişemiyor ya da durmuştur.",
+      "title": "Yazılan veri",
+      "description": "İstemcilerin yazdığı; düğümler arası kopyalama dahil değildir.",
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (topic) (kafka_consumergroup_lag{consumergroup=\"notification\"})",
+          "expr": "sum by (topic) (rate(kafka_server_brokertopicmetrics_bytesinpersec_total{job=\"monitoring/kafka\",topic!=\"\",topic=~\"$topic\"}[$__rate_interval]))",
           "legendFormat": "{{topic}}"
         }
       ],
@@ -529,7 +706,7 @@
           "color": {
             "mode": "palette-classic-by-name"
           },
-          "unit": "short",
+          "unit": "Bps",
           "min": 0,
           "custom": {
             "drawStyle": "line",
@@ -569,6 +746,126 @@
                 }
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "transfer-db.heartbeat"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "debezium-offsets"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "transfer.events.notification.dlt"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "stock-order.events.notification.dlt"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#0aac23"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "debezium-status"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9887ef"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "__consumer_offsets"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#eb6263"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "debezium-configs"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9c9c9c"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "__cluster_metadata"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9c9c9c"
+                }
+              }
+            ]
           }
         ]
       },
@@ -590,39 +887,21 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 12,
+        "x": 8,
         "y": 6,
-        "w": 12,
+        "w": 8,
         "h": 8
       }
     },
     {
-      "id": 11,
-      "type": "row",
-      "title": "Yük",
-      "collapsed": false,
-      "gridPos": {
-        "x": 0,
-        "y": 14,
-        "w": 24,
-        "h": 1
-      },
-      "panels": []
-    },
-    {
       "type": "timeseries",
-      "title": "Trafik",
-      "description": "İstemcilerin yazdığı ve okuduğu bayt; düğümler arası kopyalama dahil değildir.",
+      "title": "Okunan veri",
+      "description": "İstemcilerin okuduğu; düğümler arası kopyalama dahil değildir.",
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(kafka_server_brokertopicmetrics_bytesinpersec_total{job=\"monitoring/kafka\",topic!=\"\"}[$__rate_interval]))",
-          "legendFormat": "yazılan"
-        },
-        {
-          "refId": "B",
-          "expr": "sum(rate(kafka_server_brokertopicmetrics_bytesoutpersec_total{job=\"monitoring/kafka\",topic!=\"\"}[$__rate_interval]))",
-          "legendFormat": "okunan"
+          "expr": "sum by (topic) (rate(kafka_server_brokertopicmetrics_bytesoutpersec_total{job=\"monitoring/kafka\",topic!=\"\",topic=~\"$topic\"}[$__rate_interval]))",
+          "legendFormat": "{{topic}}"
         }
       ],
       "fieldConfig": {
@@ -644,7 +923,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "yazılan"
+              "options": "transfer.events"
             },
             "properties": [
               {
@@ -659,7 +938,603 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "okunan"
+              "options": "stock-order.events"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "transfer-db.heartbeat"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "debezium-offsets"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "transfer.events.notification.dlt"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "stock-order.events.notification.dlt"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#0aac23"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "debezium-status"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9887ef"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "__consumer_offsets"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#eb6263"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "debezium-configs"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9c9c9c"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "__cluster_metadata"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9c9c9c"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 11,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 6,
+        "w": 8,
+        "h": 8
+      }
+    },
+    {
+      "type": "bargauge",
+      "title": "Diskteki veri",
+      "description": "Topic başına, üç kopyanın toplamı.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sort_desc(sum by (topic) (kafka_log_log_size{job=\"monitoring/kafka\",topic=~\"$topic\"}))",
+          "legendFormat": "{{topic}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": false,
+        "valueMode": "text",
+        "sizing": "manual",
+        "minVizHeight": 16,
+        "maxVizHeight": 20,
+        "namePlacement": "left",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "id": 12,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 24,
+        "h": 9
+      }
+    },
+    {
+      "id": 13,
+      "type": "row",
+      "title": "Consumer group'lar (group ve topic filtresi)",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "table",
+      "title": "Gruplar",
+      "description": "Stable: grup çalışıyor. Empty: hiç üyesi yok, mesajlar okunmuyor. Durum ve üye sayısı topic filtresinden etkilenmez.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (consumergroup, state) (kafka_consumergroup_state{consumergroup=~\"$group\"} == 1)",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (consumergroup) (kafka_consumergroup_members{consumergroup=~\"$group\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "C",
+          "expr": "sum by (consumergroup) (kafka_consumergroup_lag{consumergroup=~\"$group\",topic=~\"$topic\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value #A": true
+            },
+            "indexByName": {
+              "consumergroup": 0,
+              "state": 1,
+              "Value #B": 2,
+              "Value #C": 3
+            },
+            "renameByName": {
+              "consumergroup": "Grup",
+              "state": "Durum",
+              "Value #B": "Üye",
+              "Value #C": "Bekleyen"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left",
+            "minWidth": 70
+          },
+          "noValue": "-"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Bekleyen"
+            },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#0aac23",
+                      "value": null
+                    },
+                    {
+                      "color": "#fbb315",
+                      "value": 100
+                    },
+                    {
+                      "color": "#dc3c3d",
+                      "value": 1000
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Durum"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Stable": {
+                        "color": "#0aac23",
+                        "index": 0
+                      },
+                      "Empty": {
+                        "color": "#dc3c3d",
+                        "index": 1
+                      },
+                      "Dead": {
+                        "color": "#dc3c3d",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Grup",
+            "desc": false
+          },
+          {
+            "displayName": "Topic",
+            "desc": false
+          },
+          {
+            "displayName": "Partition",
+            "desc": false
+          }
+        ],
+        "cellHeight": "sm"
+      },
+      "id": 14,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 8,
+        "h": 8
+      }
+    },
+    {
+      "type": "table",
+      "title": "Partition'lar",
+      "description": "Grubun her partition'da nerede kaldığı.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (consumergroup, topic, partition) (kafka_consumergroup_current_offset{consumergroup=~\"$group\",topic=~\"$topic\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (consumergroup, topic, partition) (kafka_consumergroup_current_offset{consumergroup=~\"$group\",topic=~\"$topic\"}) + sum by (consumergroup, topic, partition) (kafka_consumergroup_lag{consumergroup=~\"$group\",topic=~\"$topic\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "C",
+          "expr": "sum by (consumergroup, topic, partition) (kafka_consumergroup_lag{consumergroup=~\"$group\",topic=~\"$topic\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "consumergroup": 0,
+              "topic": 1,
+              "partition": 2,
+              "Value #A": 3,
+              "Value #B": 4,
+              "Value #C": 5
+            },
+            "renameByName": {
+              "consumergroup": "Grup",
+              "topic": "Topic",
+              "partition": "Partition",
+              "Value #A": "Okunan",
+              "Value #B": "Yazılan",
+              "Value #C": "Bekleyen"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left",
+            "minWidth": 70
+          },
+          "noValue": "-"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Bekleyen"
+            },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#0aac23",
+                      "value": null
+                    },
+                    {
+                      "color": "#fbb315",
+                      "value": 100
+                    },
+                    {
+                      "color": "#dc3c3d",
+                      "value": 1000
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Topic"
+            },
+            "properties": [
+              {
+                "id": "custom.minWidth",
+                "value": 170
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Grup",
+            "desc": false
+          },
+          {
+            "displayName": "Topic",
+            "desc": false
+          },
+          {
+            "displayName": "Partition",
+            "desc": false
+          }
+        ],
+        "cellHeight": "sm"
+      },
+      "id": 15,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 24,
+        "w": 16,
+        "h": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Bekleyen mesaj (lag)",
+      "description": "Yazılmış ama grubun henüz okumadığı. Sürekli artıyorsa grup yetişemiyor ya da durmuştur.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (consumergroup, topic) (kafka_consumergroup_lag{consumergroup=~\"$group\",topic=~\"$topic\"})",
+          "legendFormat": "{{consumergroup}} / {{topic}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "notification / transfer.events"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "notification / stock-order.events"
             },
             "properties": [
               {
@@ -685,17 +1560,113 @@
           "sort": "desc"
         }
       },
-      "id": 12,
+      "id": 16,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 0,
-        "y": 15,
-        "w": 8,
+        "y": 32,
+        "w": 12,
         "h": 8
       }
+    },
+    {
+      "type": "timeseries",
+      "title": "Okuma hızı",
+      "description": "Grubun saniyede ilerlediği mesaj. Bekleyen varken sıfırsa grup takılmıştır.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (consumergroup, topic) (clamp_min(deriv(kafka_consumergroup_current_offset{consumergroup=~\"$group\",topic=~\"$topic\"}[$__rate_interval]), 0))",
+          "legendFormat": "{{consumergroup}} / {{topic}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "unit": "suffix: mesaj/sn",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "notification / transfer.events"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "notification / stock-order.events"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 17,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "id": 18,
+      "type": "row",
+      "title": "Düğümler",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
     },
     {
       "type": "timeseries",
@@ -783,14 +1754,14 @@
           "sort": "desc"
         }
       },
-      "id": 13,
+      "id": 19,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 8,
-        "y": 15,
+        "x": 0,
+        "y": 41,
         "w": 8,
         "h": 8
       }
@@ -882,30 +1853,17 @@
           "sort": "desc"
         }
       },
-      "id": 14,
+      "id": 20,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 16,
-        "y": 15,
+        "x": 8,
+        "y": 41,
         "w": 8,
         "h": 8
       }
-    },
-    {
-      "id": 15,
-      "type": "row",
-      "title": "Düğümler",
-      "collapsed": false,
-      "gridPos": {
-        "x": 0,
-        "y": 23,
-        "w": 24,
-        "h": 1
-      },
-      "panels": []
     },
     {
       "type": "timeseries",
@@ -993,14 +1951,14 @@
           "sort": "desc"
         }
       },
-      "id": 16,
+      "id": 21,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 0,
-        "y": 24,
+        "x": 16,
+        "y": 41,
         "w": 8,
         "h": 8
       }
@@ -1125,14 +2083,14 @@
           "sort": "desc"
         }
       },
-      "id": 17,
+      "id": 22,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 8,
-        "y": 24,
+        "x": 0,
+        "y": 49,
         "w": 8,
         "h": 8
       }
@@ -1223,14 +2181,14 @@
           "sort": "desc"
         }
       },
-      "id": 18,
+      "id": 23,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 16,
-        "y": 24,
+        "x": 8,
+        "y": 49,
         "w": 8,
         "h": 8
       }
@@ -1321,66 +2279,16 @@
           "sort": "desc"
         }
       },
-      "id": 19,
+      "id": 24,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 0,
-        "y": 32,
-        "w": 12,
-        "h": 10
-      }
-    },
-    {
-      "type": "bargauge",
-      "title": "Diskteki veri",
-      "description": "Topic başına, üç kopyanın toplamı.",
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "sort_desc(sum by (topic) (kafka_log_log_size{job=\"monitoring/kafka\"}))",
-          "legendFormat": "{{topic}}",
-          "instant": true,
-          "range": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "bytes",
-          "min": 0,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "#338ced"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "orientation": "horizontal",
-        "displayMode": "basic",
-        "showUnfilled": false,
-        "valueMode": "text",
-        "namePlacement": "left",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        }
-      },
-      "id": 20,
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 32,
-        "w": 12,
-        "h": 10
+        "x": 16,
+        "y": 49,
+        "w": 8,
+        "h": 8
       }
     }
   ]
