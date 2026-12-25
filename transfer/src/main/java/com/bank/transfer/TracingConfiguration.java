@@ -1,7 +1,9 @@
 package com.bank.transfer;
 
+import com.bank.transfer.workflow.ReplayAwareTracing;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.trace.Span;
 import net.ttddyy.observation.tracing.DataSourceBaseContext;
 import org.springframework.boot.micrometer.observation.autoconfigure.ObservationRegistryCustomizer;
@@ -20,6 +22,12 @@ class TracingConfiguration {
         registry
             .observationConfig()
             .observationPredicate((name, context) -> isTraced(context, registry));
+  }
+
+  /** Temporal starter'ının izleyicisi bu varken kurulmaz. */
+  @Bean
+  io.opentracing.Tracer temporalTracer(OpenTelemetry otel) {
+    return ReplayAwareTracing.tracer(otel);
   }
 
   /**
