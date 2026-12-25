@@ -50,7 +50,7 @@ management:
     health:
       show-components: always
 
-# Her satırda emrin kimliği; emir dışındaki satırlarda [-].
+# Her satırda izin ve emrin kimliği; iz yoksa [-], emir dışındaki satırlarda [-].
 logging:
   pattern:
-    correlation: "[%X{orderId:--}] "
+    correlation: "[%X{traceId:-}-%X{spanId:-}] [%X{orderId:--}] "

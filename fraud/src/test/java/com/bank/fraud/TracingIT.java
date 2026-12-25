@@ -11,15 +11,20 @@ import io.opentelemetry.api.trace.SpanKind;
 import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.grpc.test.autoconfigure.LocalGrpcServerPort;
 import org.springframework.boot.micrometer.tracing.test.autoconfigure.AutoConfigureTracing;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
@@ -35,6 +40,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
       "management.tracing.sampling.probability=1.0"
     })
 @Import({PostgresTestConfiguration.class, TracingIT.Spans.class})
+@ExtendWith(OutputCaptureExtension.class)
 class TracingIT {
 
   private static final String IBAN = "TR540006400000000000002001";
@@ -81,6 +87,19 @@ class TracingIT {
 
     await().until(() -> finished().stream().anyMatch(s -> !s.getEvents().isEmpty()));
     assertThat(finished().toString()).contains("fraud_check").doesNotContain(IBAN, "987.65");
+  }
+
+  /** Grafana, log satırından ize bu kimlikle geçer. */
+  @Test
+  void logLinesCarryTheTrace(CapturedOutput output) {
+    var test = Observation.createNotStarted("test", observations);
+    test.observe(() -> LoggerFactory.getLogger(TracingIT.class).info("izli satır"));
+
+    var span = await().until(() -> finished().stream().findFirst(), Optional::isPresent).get();
+    assertThat(output.getAll().lines().filter(line -> line.endsWith("izli satır")))
+        .singleElement()
+        .asString()
+        .contains("[" + span.getTraceId() + "-" + span.getSpanId() + "]");
   }
 
   /** Kubernetes sağlık adresini sürekli sorar; izler bunlarla dolmamalıdır. */
