@@ -63,6 +63,29 @@ spec:
             # Service graph'ı Tempo üretir, Prometheus saklar.
             serviceMap:
               datasourceUid: prometheus
+            # İzden, aynı servisin o iz kimliğini taşıyan loglarına geçilir.
+            tracesToLogsV2:
+              datasourceUid: loki
+              tags:
+                - key: service.name
+                  value: service_name
+              filterByTraceID: true
+              spanStartTimeShift: -5m
+              spanEndTimeShift: 5m
+        - name: Loki
+          type: loki
+          uid: loki
+          url: http://loki.monitoring:3100
+          access: proxy
+          jsonData:
+            # Servisler satıra [izKimliği-spanKimliği] yazar.
+            derivedFields:
+              - name: İz
+                matcherRegex: '\[([0-9a-f]{32})-[0-9a-f]{16}\]'
+                datasourceUid: tempo
+                urlDisplayLabel: Tempo'da aç
+                # İlk $, Grafana'nın bunu ortam değişkeni sanmasını önler.
+                url: $${__value.raw}
       sidecar:
         dashboards:
           # Pano, ConfigMap'indeki notta yazan klasöre konur.

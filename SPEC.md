@@ -1346,6 +1346,16 @@ Bir isteğin geçtiği servisler Grafana'da tek iz olarak açılır. Workflow'un
 - **Service graph'ı Tempo üretir.** `service-graphs` ve `span-metrics` işlemcileri izleri ölçüme çevirip Prometheus'a yazar; Grafana'daki Tempo veri kaynağı haritayı oradan çizer. Kiali'nin haritası bağlantılardan, bu harita izlerden çıkar.
 - **Tempo beklenmez:** Hiçbir Flux adımı ona bağlı değildir.
 
+#### 22.3.10 Loglar
+
+Bütün pod'ların logları Grafana'dan aranır ve izlerle iki yönlü bağlıdır.
+
+- **Alloy** her worker düğümünde çalışır, pod'ların log dosyalarını okuyup **Loki**'ye gönderir. Control-plane düğümü kapsam dışıdır. Alloy'un Secret okuma yetkisi yoktur.
+- **Etiketler yalnızca** `namespace`, `pod`, `container` ve `service_name`'dir. Havale ve iz kimliği satırın içinde aranır (`{service_name="account"} |= "<kimlik>"`); etiket olsalar her değer ayrı bir akış açar, Loki'yi yavaşlatırdı.
+- **Log ile iz:** Servisler her satıra `[izKimliği-spanKimliği]` yazar. Grafana satırdan Tempo'daki ize, izden de aynı servisin loglarına geçer.
+- **Loglar bir gün tutulur ve kalıcı değildir.** Loki'nin pod'u yeniden açılınca silinirler. Silinen bir pod'un logları bu süre içinde okunabilir kalır.
+- **Loki kapalıyken servisler etkilenmez:** Loglar düğümdeki dosyalara yazılmayı sürdürür. Alloy yaklaşık yarım saat yeniden dener, Loki açılınca kaldığı yerden gönderir.
+
 ### 22.4 Teknoloji ve yapı
 
 Sürümler 2026-12-24'te kontrol edildi. CloudNativePG 1.31 ve Flux 2.10, Kubernetes 1.37'yi desteklediğini yazıyor; Strimzi 1.4 "1.32 ve üstü" diyor.
@@ -1360,6 +1370,7 @@ Sürümler 2026-12-24'te kontrol edildi. CloudNativePG 1.31 ve Flux 2.10, Kubern
 | Istio / Kiali | 1.32.2 (ambient) / 2.36.1 |
 | Prometheus, Grafana | `kube-prometheus-stack` 96.9.5 |
 | Tempo | 3.1.2 (chart 3.2.2) |
+| Loki / Alloy | 3.7.11 (chart 22.6.1) / 1.23.0 (chart 1.17.0) |
 | Debezium | 3.8.0.Final |
 | Vault | Bank-Vaults operatörü 1.25.0; Vault 2.0.4 |
 | k6 | operatör 1.8.0 (chart 4.8.0); k6 2.4.0 |
@@ -1370,7 +1381,7 @@ gitops/
   flux/flux-instance.yaml    elle uygulanan tek kaynak
   clusters/kind/             Flux'un izlediği klasör: Kustomization'lar ve sıraları
   operators/                 iki ortamın ortak operatörleri
-  mesh/  monitoring/         Istio; Prometheus, Grafana, Tempo ve Kiali
+  mesh/  monitoring/         Istio; Prometheus, Grafana, Tempo, Loki, Alloy ve Kiali
   base/                      data/  temporal/  vault/  apps/  images/  cdc/
   envs/testing/  envs/prod/  namespace; apps/ imaj sürümleri; images/ ImagePolicy, ImageUpdateAutomation
   debezium-plugin/Dockerfile
@@ -1389,6 +1400,7 @@ kubectl --context kind-banking-gitops -n testing port-forward svc/transfer 8082
 python3 gitops/tests/resilience.py                     # testing'de pod siler
 python3 gitops/tests/fraud_retry.py                    # testing'e bozuk bir fraud pod'u ekler, sonra kaldırır
 python3 gitops/tests/traces.py                         # Tempo'ya deneme izi gönderir
+python3 gitops/tests/logs.py                           # testing'de iz kimliği yazan bir pod açar, sonra siler
 git tag v1.1.0-rc.1 && git push origin v1.1.0-rc.1     # testing'e çıkar
 ```
 

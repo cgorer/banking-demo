@@ -50,7 +50,7 @@ management:
     health:
       show-components: always
 
-# Her satırda havalenin kimliği; havale dışındaki satırlarda [-].
+# Her satırda izin ve havalenin kimliği; iz yoksa [-], havale dışındaki satırlarda [-].
 logging:
   pattern:
-    correlation: "[%X{transferId:--}] "
+    correlation: "[%X{traceId:-}-%X{spanId:-}] [%X{transferId:--}] "
