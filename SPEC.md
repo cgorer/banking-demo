@@ -1414,7 +1414,7 @@ python3 gitops/tests/fraud_retry.py                    # testing'e bozuk bir fra
 python3 gitops/tests/traces.py                         # Tempo'ya deneme izi gönderir
 python3 gitops/tests/logs.py                           # testing'de iz kimliği yazan bir pod açar, sonra siler
 python3 gitops/tests/vault_secrets.py                  # Vault'a deneme değeri yazar ve liderini siler, sonra temizler
-python3 gitops/tests/kafka_metrics.py                  # Kafka ölçümleri Prometheus'a geliyor mu
+python3 gitops/tests/metrics.py                        # Kafka, PostgreSQL ve servis ölçümleri Prometheus'a geliyor mu
 git tag v1.1.0-rc.1 && git push origin v1.1.0-rc.1     # testing'e çıkar
 ```
 
