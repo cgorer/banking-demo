@@ -3,3 +3,5 @@ kind: Kustomization
 resources:
   - namespace.yaml
   - istio.yaml
+  # Waypoint'in tanımı bunlarla yapılır; Kubernetes ile gelmez. Sürüm, Istio 1.32'nin kullandığıdır.
+  - https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml

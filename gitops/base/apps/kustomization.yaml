@@ -7,6 +7,7 @@ resources:
   - notification.yaml
   - stock.yaml
   - transfer.yaml
+  - waypoint.yaml
 patches:
   # Altı serviste aynı olan ayarlar.
   - target:
