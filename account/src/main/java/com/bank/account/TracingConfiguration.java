@@ -34,8 +34,13 @@ class TracingConfiguration {
     return switch (context) {
       case ServerRequestObservationContext http ->
           !http.getCarrier().getRequestURI().startsWith("/actuator");
-      case DataSourceBaseContext sql -> registry.getCurrentObservation() != null;
+      case DataSourceBaseContext sql -> isTracing(registry.getCurrentObservation());
       default -> true;
     };
+  }
+
+  /** Elenen iş de "şu anki gözlem" olarak kalır, ama boştur. */
+  private static boolean isTracing(Observation current) {
+    return current != null && !current.isNoop();
   }
 }

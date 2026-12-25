@@ -39,6 +39,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.support.ScheduledTaskObservationContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -164,6 +165,18 @@ class TracingIT {
     assertThat(finished()).isEmpty();
   }
 
+  /** Elenen iş yine de "şu anki gözlem" olur; içindeki SQL kendi başına iz açmamalıdır. */
+  @Test
+  void sqlOfAnUntracedTaskIsNotTraced() {
+    Observation.createNotStarted("task", TracingIT::backgroundTask, observations)
+        .observe(() -> jdbc.sql("SELECT count(*) FROM transfer").query(Long.class).single());
+
+    Observation.createNotStarted("test", observations)
+        .observe(() -> jdbc.sql("SELECT count(*) FROM stock_order").query(Long.class).single());
+    await().until(() -> finished().stream().anyMatch(s -> s.getName().contains("stock_order")));
+    assertThat(finished()).noneMatch(s -> s.getName().contains("SELECT transfer"));
+  }
+
   private static final String PARENT_SPAN = "00f067aa0ba902b7";
 
   private String parent() {
@@ -182,6 +195,14 @@ class TracingIT {
 
   private List<SpanData> finished() {
     return spans.getFinishedSpanItems();
+  }
+
+  private static ScheduledTaskObservationContext backgroundTask() {
+    try {
+      return new ScheduledTaskObservationContext("", Object.class.getMethod("toString"));
+    } catch (NoSuchMethodException e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   private static final class TraceRecorder implements ServerInterceptor {
