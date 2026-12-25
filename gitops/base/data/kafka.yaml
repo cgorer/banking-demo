@@ -56,5 +56,20 @@ spec:
       offsets.topic.replication.factor: 3
       transaction.state.log.replication.factor: 3
       transaction.state.log.min.isr: 2
+    metricsConfig:
+      type: strimziMetricsReporter
   entityOperator:
     topicOperator: {}
+  # Tüketici gruplarının gecikmesi (lag); düğümlerin kendi ölçümlerinde yoktur.
+  extraMetrics:
+    topicRegex: ".*"
+    groupRegex: ".*"
+    prometheusEndpoint: {}
+    jvmOptions:
+      -Xmx: 128m
+    resources:
+      requests:
+        cpu: 20m
+        memory: 192Mi
+      limits:
+        memory: 320Mi
